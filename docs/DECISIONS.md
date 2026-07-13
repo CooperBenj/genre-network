@@ -1,0 +1,7 @@
+# Architecture Decision Log
+
+- **Postgres-modeled graph, not Neo4j.** Fewer moving parts while the schema stabilizes. Revisit at Phase 4+.
+- **react-force-graph over custom WebGL.** WebGL-backed, ships a 3D mode matching the intended visual direction. Revisit only if a fully custom renderer becomes a core differentiator.
+- **Statistical trend detection, not a trained ML model.** Explainable under review; avoids building ML/NLP models in-house.
+- **Docker deferred until Redis is introduced.** Supabase removes the need for local Postgres; containerizing earlier adds complexity without matching benefit.
+- **Documentation lives in `docs/`, not in any single coding assistant's config file.** Keeps the project portable across tools and contributors.
