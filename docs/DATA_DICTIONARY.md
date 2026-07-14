@@ -6,10 +6,18 @@ implemented — bands currently reference a single genre directly via
 `genre_id` rather than through a join table.
 
 ## genres
+3-level hierarchy: Genre (level 1, top-level) → Subgenre (level 2) → Micro-genre (level 3),
+via the self-referencing `parent_genre_id`. Level 1 genres have `parent_genre_id` null;
+level 2/3 rows point at their parent's `id`. Populated by
+`data/ingestion/seed_genre_tree.py`, which generates subgenres/micro-genres per
+top-level genre via an LLM API — see that script for the US-focus/global-flagging
+behavior (the global flag is reporting-only, not persisted here).
+
 | Field | Type | Meaning | Source |
 |---|---|---|---|
 | id | uuid, primary key | Generated | Generated |
-| name | text, unique | Genre/subgenre name | Seed taxonomy + refinement |
+| name | text, unique | Genre/subgenre/micro-genre name | Seed taxonomy + AI-generated tree |
+| parent_genre_id | uuid, references genres(id), nullable | Parent in the hierarchy; null for top-level genres | Generated |
 
 ## bands
 | Field | Type | Meaning | Source |
