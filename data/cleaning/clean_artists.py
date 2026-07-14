@@ -57,6 +57,7 @@ def fetch_raw_artist_genre_rows() -> list[dict]:
                     "name": artist.get("name", "?"),
                     "score": _as_int(artist.get("score")),
                     "country": artist.get("country", "?"),
+                    "mbid": artist.get("id", ""),
                 }
             )
         time.sleep(REQUEST_DELAY_SECONDS)
