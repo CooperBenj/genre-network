@@ -13,6 +13,13 @@ Hardcore music fans and genre-obsessives who find mainstream categorization redu
 4. Jump-to search to reach a specific genre or band directly.
 5. Customizable visuals (accent color, node size).
 
+## Core UX Principles
+- Fog of war discovery model: the full genre map exists but only explored nodes are visible per user. Undiscovered genres render as dark/hidden until a user navigates there.
+- A veteran user and a new user see the same map but have completely different experiences based on depth of exploration.
+- User exploration paths persist across sessions and grow visibly over time.
+- Milestone/achievement system tracking discovery depth (first genre, first subgenre, cross-genre jumps, etc.)
+- 6,000 genre ceiling is a feature — the map is intentionally vast and mostly dark.
+
 ## Out of scope (v1)
 - Audio playback or streaming embeds — link-outs only.
 - Personalized recommendations beyond genre-tree traversal.
