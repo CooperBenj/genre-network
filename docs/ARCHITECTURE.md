@@ -7,7 +7,7 @@
 - Frontend: Next.js, React, Tailwind CSS
 - Graph visualization: react-force-graph
 - Auth / DB hosting: Supabase
-- Frontend hosting: Vercel. Backend hosting: Render/Railway
+- Frontend hosting: Vercel. Backend hosting: Render (https://genre-network-backend.onrender.com)
 - Linting: ESLint + Prettier (frontend), Ruff + Black (backend), enforced in CI
 - Containerization: deferred until Redis is introduced
 

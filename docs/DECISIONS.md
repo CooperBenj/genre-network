@@ -6,3 +6,4 @@
 - **Docker deferred until Redis is introduced.** Supabase removes the need for local Postgres; containerizing earlier adds complexity without matching benefit.
 - **Documentation lives in `docs/`, not in any single coding assistant's config file.** Keeps the project portable across tools and contributors.
 - **Backend URL moved to `NEXT_PUBLIC_BACKEND_URL` environment variable instead of hardcoded localhost.** So the frontend works in production pointing at Render.
+- **Backend hosted on Render, not Railway.** Deployed manually via the Render dashboard; live at https://genre-network-backend.onrender.com.
