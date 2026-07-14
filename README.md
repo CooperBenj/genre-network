@@ -18,4 +18,4 @@ An explorable, zoomable map of music taste, built as a node network of genres, s
 - `docs/` — this documentation set
 
 ## Status
-Phase 0 — skeleton. See ROADMAP.md.
+Phase 2.5 — performance checkpoint. See ROADMAP.md.
