@@ -32,4 +32,16 @@ genre-network/
 ```
 
 ## Git strategy
-`main` (production) ← `develop` (staging) ← `feature/*`. CI runs lint and build checks on every pull request.
+Flow: `feature/your-feature` → `develop` (via PR) → `main` (via PR).
+
+- `main` is production only, protected, never committed to directly.
+- `develop` is the integration branch, always the starting point for new work.
+- Every new piece of work starts with:
+  ```
+  git checkout develop
+  git pull
+  git checkout -b feature/your-feature
+  ```
+- CI runs on every PR.
+- Vercel deploys `develop` as a preview environment, `main` as production.
+- Render deploys from `main` only.
