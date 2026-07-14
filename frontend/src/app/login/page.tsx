@@ -1,0 +1,95 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/utils/supabase/client';
+
+export default function LoginPage() {
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [checkEmail, setCheckEmail] = useState(false);
+
+  async function handleSignIn() {
+    setPending(true);
+    setError(null);
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setPending(false);
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    router.push('/graph');
+  }
+
+  async function handleSignUp() {
+    setPending(true);
+    setError(null);
+    setCheckEmail(false);
+    const { data, error } = await supabase.auth.signUp({ email, password });
+    setPending(false);
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    if (!data.session) {
+      setCheckEmail(true);
+      return;
+    }
+    router.push('/graph');
+  }
+
+  return (
+    <div className="flex h-screen w-screen items-center justify-center bg-void">
+      <div className="w-full max-w-xs rounded border border-neutral-700 bg-black/80 p-6">
+        <div className="flex flex-col gap-3">
+          <input
+            type="email"
+            placeholder="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="rounded border border-neutral-700 bg-black px-3 py-2 font-mono text-sm text-phosphor placeholder-neutral-600 outline-none focus:border-phosphor"
+          />
+          <input
+            type="password"
+            placeholder="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="rounded border border-neutral-700 bg-black px-3 py-2 font-mono text-sm text-phosphor placeholder-neutral-600 outline-none focus:border-phosphor"
+          />
+
+          {checkEmail && (
+            <p className="font-mono text-xs text-phosphor">
+              check your email to confirm your account
+            </p>
+          )}
+
+          {error && <p className="font-mono text-xs text-red-400">{error}</p>}
+
+          <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={handleSignIn}
+              className="flex-1 rounded border border-neutral-700 px-3 py-2 font-mono text-sm text-phosphor hover:border-phosphor disabled:opacity-50"
+            >
+              sign in
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={handleSignUp}
+              className="flex-1 rounded border border-neutral-700 px-3 py-2 font-mono text-sm text-phosphor hover:border-phosphor disabled:opacity-50"
+            >
+              sign up
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

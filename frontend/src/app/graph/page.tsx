@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import type { NodeObject, LinkObject } from 'react-force-graph-2d';
+import { createClient } from '@/utils/supabase/client';
 
 const ForceGraph2D = dynamic(() => import('react-force-graph-2d'), {
   ssr: false,
@@ -84,6 +85,7 @@ export default function GraphPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
+  const [userEmail, setUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
     const updateSize = () =>
@@ -99,8 +101,19 @@ export default function GraphPage() {
       .catch((err: Error) => setError(err.message));
   }, []);
 
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getUser().then(({ data }) => setUserEmail(data.user?.email ?? null));
+  }, []);
+
   return (
     <div className="relative h-screen w-screen bg-void">
+      {userEmail && (
+        <div className="pointer-events-none absolute right-4 top-4 z-10 font-mono text-xs text-phosphor">
+          {userEmail}
+        </div>
+      )}
+
       {selectedName && (
         <div className="pointer-events-none absolute left-4 top-4 z-10 rounded border border-neutral-700 bg-black/80 px-3 py-2 font-mono text-sm text-phosphor">
           {selectedName}
