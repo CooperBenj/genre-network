@@ -27,9 +27,17 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && request.nextUrl.pathname.startsWith('/graph')) {
+  const isRoot = request.nextUrl.pathname === '/';
+
+  if (!user && (request.nextUrl.pathname.startsWith('/graph') || isRoot)) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
+    return NextResponse.redirect(url);
+  }
+
+  if (user && isRoot) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/graph';
     return NextResponse.redirect(url);
   }
 
@@ -37,5 +45,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/graph/:path*'],
+  matcher: ['/', '/graph/:path*'],
 };
