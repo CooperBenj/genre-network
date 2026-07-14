@@ -33,3 +33,12 @@ Repeat usage (not one-time) by the builder and 2-3 invited users, each with a di
 - Solo build, part-time, ~12-17 week horizon.
 - No licensing for audio playback — metadata and link-outs only.
 - Budget: ~$25-60/month.
+
+## Vision (v2+)
+**Post-MVP.** None of the following is required for v1 and none of it should shape v1 scope or timeline — captured here so direction isn't lost.
+
+- A pre-built master genre map as the fixed backbone of the whole experience, rather than a map that grows organically per user from nothing.
+- The fog of war exploration mechanic (see Core UX Principles) extended so that user journeys through nodes are choice-driven: different paths through the same genre node surface different artists, not a fixed list.
+- Geographic filtering of the map — starting with a US pilot before expanding to other regions.
+- Era/time period filtering, letting a user explore the map bounded to a given decade or scene.
+- Replay value: multiple distinct paths through the same node, so revisiting a genre with different prior choices yields a different experience.
