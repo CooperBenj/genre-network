@@ -30,7 +30,11 @@ export default function LoginPage() {
     setPending(true);
     setError(null);
     setCheckEmail(false);
-    const { data, error } = await supabase.auth.signUp({ email, password });
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: 'https://genre-network.vercel.app/auth/callback' },
+    });
     setPending(false);
     if (error) {
       setError(error.message);
