@@ -32,16 +32,9 @@ genre-network/
 ```
 
 ## Git strategy
-Flow: `feature/your-feature` → `develop` (via PR) → `main` (via PR).
+Commit and push to `develop` freely — no feature-branch/PR ceremony required for this solo project.
 
-- `main` is production only, protected, never committed to directly.
-- `develop` is the integration branch, always the starting point for new work.
-- Every new piece of work starts with:
-  ```
-  git checkout develop
-  git pull
-  git checkout -b feature/your-feature
-  ```
-- CI runs on every PR.
+- `develop` is the working branch; commit and push there directly, any time.
+- `main` is production only. Never merge `develop` into `main` without explicit human instruction — always ask first, every time, no exceptions.
 - Vercel deploys `develop` as a preview environment, `main` as production.
 - Render deploys from `main` only.

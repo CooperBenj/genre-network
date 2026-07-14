@@ -13,20 +13,11 @@ Node 22+, Python 3.12+, a Supabase project, a Claude API key.
 - Frontend: `npm run dev` → localhost:3000
 
 ## Git Workflow
-Flow: `feature/your-feature` → `develop` (via PR) → `main` (via PR).
+That's the only rule that matters: **commit and push to `develop` freely; never merge to `main` without explicit human instruction.**
 
-- `main` is production only, protected, never committed to directly.
-- `develop` is the integration branch, always the starting point for new work.
-- Every new piece of work starts with:
-  ```
-  git checkout develop
-  git pull
-  git checkout -b feature/your-feature
-  ```
-- Open a PR into `develop`; CI must pass before merge.
-- This is a solo project: once CI passes, the feature branch PR into `develop` auto-merges without waiting for manual approval.
-- `develop` is merged into `main` (via PR) to release to production — this step always requires explicit human instruction. Never auto-merge `develop` into `main`.
+- `develop` is the working branch — commit and push there directly, any time, no feature-branch/PR ceremony needed for this solo project.
+- `main` is production only. Never merge anything into `main` without the user explicitly asking for it — always ask first, every time, no exceptions.
 - Vercel deploys `develop` as a preview environment, `main` as production.
 - Render deploys from `main` only.
 
-This applies to anyone, or any AI tool (including Claude Code), contributing to this repo — never commit directly to `main`, and never merge to `main` without the user explicitly asking for it.
+This applies to anyone, or any AI tool (including Claude Code), contributing to this repo.
