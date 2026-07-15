@@ -28,6 +28,20 @@ behavior (the global flag is reporting-only, not persisted here).
 | musicbrainz_id | text, unique | External ID | MusicBrainz |
 | genre_id | uuid, references genres(id) | Assigned genre | Inference step |
 
+## user_explored_genres
+Per-user fog-of-war state: one row per (user, genre) the user has uncovered on the
+graph. Backs the "veteran vs new user" exploration-depth mechanic from
+docs/PRD.md § Core UX Principles.
+
+| Field | Type | Meaning | Source |
+|---|---|---|---|
+| id | uuid, primary key, default gen_random_uuid() | Generated | Generated |
+| user_id | uuid, references auth.users(id) | Exploring user | Supabase Auth session |
+| genre_id | uuid, references genres(id) | Genre uncovered by the user | Client, on node click |
+| explored_at | timestamptz, default now() | When the genre was first explored | Generated |
+
+Unique constraint on (user_id, genre_id) — a user can only explore a given genre once.
+
 ## band_genre (planned, not yet implemented)
 | Field | Meaning | Source |
 |---|---|---|
