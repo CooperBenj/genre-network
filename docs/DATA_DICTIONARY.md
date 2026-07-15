@@ -42,6 +42,20 @@ docs/PRD.md § Core UX Principles.
 
 Unique constraint on (user_id, genre_id) — a user can only explore a given genre once.
 
+**Row Level Security is enabled.** The frontend queries this table with the public
+anon key, so RLS is the only thing stopping one user from reading or writing
+another user's exploration rows.
+
+```sql
+ALTER TABLE user_explored_genres ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "select own explored genres" ON user_explored_genres
+  FOR SELECT USING (auth.uid() = user_id);
+
+CREATE POLICY "insert own explored genres" ON user_explored_genres
+  FOR INSERT WITH CHECK (auth.uid() = user_id);
+```
+
 ## band_genre (planned, not yet implemented)
 | Field | Meaning | Source |
 |---|---|---|

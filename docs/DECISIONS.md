@@ -8,3 +8,4 @@
 - **Backend URL moved to `NEXT_PUBLIC_BACKEND_URL` environment variable instead of hardcoded localhost.** So the frontend works in production pointing at Render.
 - **Backend hosted on Render, not Railway.** Deployed manually via the Render dashboard; live at https://genre-network-backend.onrender.com.
 - **Git workflow: commit and push to develop freely; never merge to main without explicit human instruction.** Solo project, so no feature-branch/PR ceremony is required for day-to-day work — commit and push directly to `develop`. `main` is production; merging into it always requires the user to explicitly ask, every time, with no exceptions. Claude Code must always ask before merging anything to `main`.
+- **RLS enabled on user_explored_genres** — users can only read and write their own exploration rows via auth.uid() policies.
