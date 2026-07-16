@@ -16,7 +16,7 @@ MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2/"
 USER_AGENT = "genre-network/0.1 (https://github.com/CooperBenj/genre-network)"
 
 REQUEST_DELAY_SECONDS = 1
-ARTISTS_PER_GENRE = 10
+ARTISTS_PER_GENRE = 100
 
 SEED_GENRES = [
     "Rock",

@@ -2,7 +2,7 @@
 
 Re-fetches the same seed-genre data as data/ingestion/musicbrainz.py, then:
   - drops MusicBrainz placeholder artists ("Various Artists", "[unknown]", ...)
-  - drops artists tagged under 3+ different genres (too broadly tagged to be
+  - drops artists tagged under 5+ different genres (too broadly tagged to be
     useful for placing them in the genre tree)
   - collapses each remaining artist down to their single best genre, chosen
     by highest MusicBrainz search score
@@ -30,7 +30,7 @@ from musicbrainz import (  # noqa: E402
 )
 
 JUNK_NAMES = {"Various Artists", "[unknown]", "[traditional]"}
-OVERTAG_THRESHOLD = 3  # artists tagged under this many+ genres are dropped
+OVERTAG_THRESHOLD = 5  # artists tagged under this many+ genres are dropped
 
 
 def _as_int(value, default: int = 0) -> int:
