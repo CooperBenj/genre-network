@@ -25,6 +25,23 @@ def get_supabase() -> Client:
     return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
 
 
+PAGE_SIZE = 1000
+
+
+def fetch_all(supabase: Client, table: str) -> list[dict]:
+    """Fetch every row from `table`, paging past PostgREST's default row cap."""
+    rows: list[dict] = []
+    start = 0
+    while True:
+        end = start + PAGE_SIZE - 1
+        page = supabase.table(table).select("*").range(start, end).execute().data
+        rows.extend(page)
+        if len(page) < PAGE_SIZE:
+            break
+        start += PAGE_SIZE
+    return rows
+
+
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
@@ -33,12 +50,10 @@ def health_check():
 @app.get("/genres")
 def get_genres():
     supabase = get_supabase()
-    response = supabase.table("genres").select("*").execute()
-    return response.data
+    return fetch_all(supabase, "genres")
 
 
 @app.get("/bands")
 def get_bands():
     supabase = get_supabase()
-    response = supabase.table("bands").select("*").execute()
-    return response.data
+    return fetch_all(supabase, "bands")
