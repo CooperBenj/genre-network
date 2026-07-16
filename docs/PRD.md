@@ -42,3 +42,10 @@ Repeat usage (not one-time) by the builder and 2-3 invited users, each with a di
 - Geographic filtering of the map — starting with a US pilot before expanding to other regions.
 - Era/time period filtering, letting a user explore the map bounded to a given decade or scene.
 - Replay value: multiple distinct paths through the same node, so revisiting a genre with different prior choices yields a different experience.
+
+## Next Phase (deferred post-MVP)
+Explicitly out of scope for v1 and not to shape v1 scope or timeline:
+
+- **Real-time ingestion pipeline** — a scheduled/orchestrated pipeline (Airflow or Dagster) replacing today's manual, one-shot ingestion scripts.
+- **Multi-source enrichment** — pulling in Last.fm, Wikidata, and Reddit alongside MusicBrainz for richer band/genre metadata and cross-source resolution.
+- **Geographic/cultural genre positioning** — placing genres and subgenres on the map informed by regional/cultural origin, not just hierarchy (distinct from the Vision-section geographic *filtering* idea above; this is about map layout/positioning).
