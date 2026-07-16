@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
@@ -212,6 +213,7 @@ function drawInfoRing(
 }
 
 export default function GraphPage() {
+  const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const genresRef = useRef<Genre[]>([]);
@@ -293,6 +295,12 @@ export default function GraphPage() {
     const breadcrumb = breadcrumbFor(genre.id, genreByIdRef.current);
     setInfoPanel({ genre, bands, level, breadcrumb });
   }, []);
+
+  const handleSignOut = useCallback(async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push('/login');
+  }, [router]);
 
   const handleCanvasClick = useCallback(
     (clientX: number, clientY: number) => {
@@ -574,8 +582,15 @@ export default function GraphPage() {
       />
 
       {userEmail && (
-        <div className="pointer-events-none absolute right-4 top-4 z-10 font-mono text-xs text-phosphor">
-          {userEmail}
+        <div className="absolute right-4 top-4 z-10 flex items-center gap-3 font-mono text-xs text-phosphor">
+          <span className="pointer-events-none">{userEmail}</span>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="pointer-events-auto text-neutral-500 hover:text-phosphor"
+          >
+            sign out
+          </button>
         </div>
       )}
 
