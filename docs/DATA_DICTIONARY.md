@@ -26,7 +26,8 @@ behavior (the global flag is reporting-only, not persisted here).
 | name | text | Band name | Cross-source resolution |
 | country | text | Country of origin | MusicBrainz |
 | musicbrainz_id | text, unique | External ID | MusicBrainz |
-| genre_id | uuid, references genres(id) | Assigned genre | Inference step |
+| genre_id | uuid, references genres(id) | Assigned genre (may be any level of the hierarchy — deep-strata bands attach to sub/micro-genres via `data/ingestion/seed_deep_strata.py`) | Inference step |
+| popularity | int, nullable | Prominence proxy (MusicBrainz search score, 0-100); drives surface-to-deep artifact placement and rarity tiers in the frontend. NULL renders as the deepest tier. Upgrade path: Last.fm/Wikidata enrichment (PRD § Next Phase) | MusicBrainz, `backfill_popularity.py` |
 
 ## user_explored_genres
 Per-user fog-of-war state: one row per (user, genre) the user has uncovered on the
@@ -55,6 +56,20 @@ CREATE POLICY "select own explored genres" ON user_explored_genres
 CREATE POLICY "insert own explored genres" ON user_explored_genres
   FOR INSERT WITH CHECK (auth.uid() = user_id);
 ```
+
+## user_recovered_bands
+Per-user collection state: one row per (user, band) the user has excavated in the
+descent view. The band-level counterpart of `user_explored_genres`.
+
+| Field | Type | Meaning | Source |
+|---|---|---|---|
+| id | uuid, primary key, default gen_random_uuid() | Generated | Generated |
+| user_id | uuid, references auth.users(id) | Recovering user | Supabase Auth session |
+| band_id | uuid, references bands(id) | Band excavated by the user | Client, on artifact click |
+| recovered_at | timestamptz, default now() | When the band was first recovered | Generated |
+
+Unique constraint on (user_id, band_id). **Row Level Security is enabled** with the
+same own-rows-only select/insert policies as `user_explored_genres`.
 
 ## band_genre (planned, not yet implemented)
 | Field | Meaning | Source |

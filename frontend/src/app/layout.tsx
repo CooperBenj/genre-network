@@ -1,6 +1,17 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import { Anton, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+
+const anton = Anton({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-display",
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  variable: "--font-ui",
+});
 
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -9,7 +20,7 @@ const jetBrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Genre Network",
-  description: "An explorable map of music taste.",
+  description: "An explorable archive of music taste. Dig deeper.",
 };
 
 export default function RootLayout({
@@ -18,8 +29,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={jetBrainsMono.variable}>
-      <body className="font-mono antialiased">{children}</body>
+    <html
+      lang="en"
+      className={`${anton.variable} ${spaceGrotesk.variable} ${jetBrainsMono.variable}`}
+    >
+      <body className="font-ui antialiased">{children}</body>
     </html>
   );
 }
