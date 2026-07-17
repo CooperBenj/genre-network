@@ -11,4 +11,4 @@
 | 4 | AI layer | Popularity + news agents scheduled; MCP server live | Not started |
 | 5 | Polish & invite | Theming, deeper genre coverage, invite flow | Not started |
 
-Current phase: 3 done; Phase 4 (AI layer) is next, not yet started. Data depth also expanded within Phase 1's scope: 1,158 bands seeded across 20 top-level genres (13-90+ per genre), up from an initial ~80.
+Current phase: 3 done; Phase 4 (AI layer) is next, not yet started. Data depth also expanded within Phase 1's scope: 4,058 bands seeded across 664 genres (initial ~80, then 1,158 across 20 top-level genres, then deep-strata seeding).
