@@ -49,10 +49,11 @@ function LoginForm() {
   }
 
   return (
-    <div className="crt-flicker relative flex h-screen w-screen items-center justify-center bg-void">
-      <div className="w-full max-w-xs border-2 border-phosphor/40 bg-black/80 p-6 shadow-[0_0_24px_rgba(94,255,143,0.15)]">
-        <p className="phosphor-glow cursor-blink mb-4 font-mono text-sm tracking-widest text-phosphor">
-          GENRE//NET LOGIN
+    <div className="relative flex h-screen w-screen items-center justify-center bg-void">
+      <div className="w-full max-w-sm border border-steel bg-gradient-to-b from-slab to-void p-8">
+        <p className="mb-1 font-display text-2xl tracking-[0.25em] text-bone">GENRE//NET</p>
+        <p className="mb-8 font-mono text-[10px] tracking-[0.35em] text-bone/40">
+          THE ARCHIVE — CREDENTIALS REQUIRED
         </p>
         <div className="flex flex-col gap-3">
           <input
@@ -60,30 +61,30 @@ function LoginForm() {
             placeholder="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="rounded border border-neutral-700 bg-black px-3 py-2 font-mono text-sm text-phosphor placeholder-neutral-600 outline-none focus:border-phosphor"
+            className="border border-steel bg-void px-3 py-2 font-mono text-sm text-bone placeholder-bone/25 outline-none focus:border-brass"
           />
           <input
             type="password"
             placeholder="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="rounded border border-neutral-700 bg-black px-3 py-2 font-mono text-sm text-phosphor placeholder-neutral-600 outline-none focus:border-phosphor"
+            className="border border-steel bg-void px-3 py-2 font-mono text-sm text-bone placeholder-bone/25 outline-none focus:border-brass"
           />
 
           {checkEmail && (
-            <p className="font-mono text-xs text-phosphor">
+            <p className="font-mono text-xs text-brass">
               check your email to confirm your account
             </p>
           )}
 
-          {error && <p className="font-mono text-xs text-red-400">{error}</p>}
+          {error && <p className="font-mono text-xs text-ember">{error}</p>}
 
-          <div className="flex gap-2 pt-1">
+          <div className="flex gap-2 pt-2">
             <button
               type="button"
               disabled={pending}
               onClick={handleSignIn}
-              className="flex-1 rounded border border-neutral-700 px-3 py-2 font-mono text-sm text-phosphor hover:border-phosphor disabled:opacity-50"
+              className="flex-1 border border-steel px-3 py-2 font-mono text-sm text-bone transition-colors hover:border-brass hover:text-brass disabled:opacity-50"
             >
               sign in
             </button>
@@ -91,16 +92,15 @@ function LoginForm() {
               type="button"
               disabled={pending}
               onClick={handleSignUp}
-              className="flex-1 rounded border border-neutral-700 px-3 py-2 font-mono text-sm text-phosphor hover:border-phosphor disabled:opacity-50"
+              className="flex-1 border border-steel px-3 py-2 font-mono text-sm text-bone transition-colors hover:border-brass hover:text-brass disabled:opacity-50"
             >
               sign up
             </button>
           </div>
         </div>
       </div>
-      <div className="crt-scanlines" />
-      <div className="crt-roll" />
-      <div className="crt-vignette" />
+      <div className="archive-grain" />
+      <div className="archive-vignette" />
     </div>
   );
 }

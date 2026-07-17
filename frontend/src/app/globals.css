@@ -1,86 +1,160 @@
 @import "tailwindcss";
 
 @theme {
-  --color-void: #0a0a0a;
+  --color-void: #080605;
+  --color-bone: #e6dfd0;
+  --color-brass: #c9a227;
+  --color-brass-dim: #6e5a1e;
+  --color-ember: #ff5a36;
+  --color-cold: #8fd8ff;
+  --color-steel: #2a2118;
+  --color-slab: #14100c;
   --color-phosphor: #5eff8f;
+  --font-display: "Anton", "Arial Narrow", sans-serif;
+  --font-ui: "Space Grotesk", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
 }
 
 body {
   background-color: var(--color-void);
-  color: #e4e4e4;
+  color: var(--color-bone);
 }
 
-/* --- CRT / vintage internet-cafe treatment --- */
+/* --- Archive treatment: film grain + vignette, no cartoon CRT --- */
 
-.crt-scanlines {
+.archive-grain {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(0, 0, 0, 0.22) 0px,
-    rgba(0, 0, 0, 0.22) 1px,
-    transparent 1px,
-    transparent 3px
-  );
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-.crt-vignette {
+.archive-vignette {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.6) 100%);
 }
 
-.crt-roll {
+/* Engraved-into-metal display text on dark slabs. */
+.engraved {
+  color: #c9bfa9;
+  text-shadow:
+    0 -1px 0 rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.07);
+  letter-spacing: 0.08em;
+}
+
+/* Foil sheen sweep on hover — the collectible-plate effect. */
+.foil {
+  position: relative;
+  overflow: hidden;
+}
+.foil::after {
+  content: "";
   position: absolute;
-  left: 0;
-  right: 0;
-  height: 140px;
+  inset: 0;
   pointer-events: none;
   background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    rgba(94, 255, 143, 0.04) 50%,
-    transparent 100%
+    115deg,
+    transparent 30%,
+    rgba(201, 162, 39, 0.16) 45%,
+    rgba(143, 216, 255, 0.1) 52%,
+    rgba(201, 162, 39, 0.16) 59%,
+    transparent 74%
   );
-  animation: crt-roll 8s linear infinite;
+  background-size: 260% 100%;
+  background-position: 110% 0;
+  transition: background-position 0.7s cubic-bezier(0.2, 0.6, 0.2, 1);
+}
+.foil:hover::after {
+  background-position: -35% 0;
 }
 
-@keyframes crt-roll {
+/* Excavation: the rubble crust wipes away downward, then the plate flashes lit. */
+@keyframes excavate-wipe {
   from {
-    transform: translateY(-140px);
+    clip-path: inset(0 0 0 0);
   }
   to {
-    transform: translateY(100vh);
+    clip-path: inset(100% 0 0 0);
   }
 }
 
-.crt-flicker {
-  animation: crt-flicker 6s infinite steps(1);
+@keyframes excavate-flash {
+  0% {
+    filter: brightness(0.4) saturate(0.2);
+  }
+  55% {
+    filter: brightness(1.9) saturate(1.3);
+  }
+  100% {
+    filter: brightness(1) saturate(1);
+  }
 }
 
-@keyframes crt-flicker {
-  0%, 100% { opacity: 1; }
-  3% { opacity: 0.982; }
-  4% { opacity: 1; }
-  37% { opacity: 0.978; }
-  38% { opacity: 1; }
-  71% { opacity: 0.986; }
-  72% { opacity: 1; }
+.excavating {
+  animation: excavate-flash 1.1s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.excavating .rubble-cover {
+  animation: excavate-wipe 0.8s cubic-bezier(0.6, 0, 0.3, 1) both;
 }
 
-.phosphor-glow {
-  text-shadow: 0 0 6px rgba(94, 255, 143, 0.55);
+/* View transitions: dropping into a shaft / rising back to the surface. */
+@keyframes view-descend {
+  from {
+    transform: translateY(64px) scale(0.985);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes view-ascend {
+  from {
+    transform: translateY(-64px) scale(0.985);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.view-descend {
+  animation: view-descend 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.view-ascend {
+  animation: view-ascend 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Dossier drawer slide-in. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+.drawer-in {
+  animation: drawer-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .cursor-blink::after {
-  content: '█';
+  content: "▌";
   animation: cursor-blink 1.1s steps(1) infinite;
 }
 
 @keyframes cursor-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
 }
