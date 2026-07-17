@@ -48,7 +48,7 @@ Repeat usage (not one-time) by the builder and 2-3 invited users, each with a di
 
 - **Movement-through-space navigation** — the user moves through the archive as a space rather than paging through static cards and buttons; discovery feels like traveling, not clicking through a list.
 - **Geography and time as structured drill-down filters** — place and era sit alongside genre as first-class axes, so a user can drill from a genre into a region into a decade (or any order) rather than treating them as one-off filters.
-- **Album-artwork "spin wheel" browsing** — a physical, momentum-driven browsing interaction over album artwork, inspired by the iPod click wheel: flick through a crate of covers rather than scan a grid.
+- **Tangible, physical-feeling interaction** with music artifacts (album art, artist entries) as the user moves through the space — the exact interaction mechanism is undecided, but should evoke handling a physical collection, not scanning a list.
 - **Listen links at the point of discovery** — external links to hear the music (YouTube, Bandcamp) surfaced prominently the moment an artist is uncovered, not buried in a detail view.
 - **Overall goal:** the product should feel like a tangible, explorable museum of recorded music — a place you move through and handle artifacts in — rather than a list or database UI.
 
