@@ -49,8 +49,11 @@ function LoginForm() {
   }
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-void">
-      <div className="w-full max-w-xs rounded border border-neutral-700 bg-black/80 p-6">
+    <div className="crt-flicker relative flex h-screen w-screen items-center justify-center bg-void">
+      <div className="w-full max-w-xs border-2 border-phosphor/40 bg-black/80 p-6 shadow-[0_0_24px_rgba(94,255,143,0.15)]">
+        <p className="phosphor-glow cursor-blink mb-4 font-mono text-sm tracking-widest text-phosphor">
+          GENRE//NET LOGIN
+        </p>
         <div className="flex flex-col gap-3">
           <input
             type="email"
@@ -95,6 +98,9 @@ function LoginForm() {
           </div>
         </div>
       </div>
+      <div className="crt-scanlines" />
+      <div className="crt-roll" />
+      <div className="crt-vignette" />
     </div>
   );
 }

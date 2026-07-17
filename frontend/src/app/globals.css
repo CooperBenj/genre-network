@@ -10,3 +10,77 @@ body {
   background-color: var(--color-void);
   color: #e4e4e4;
 }
+
+/* --- CRT / vintage internet-cafe treatment --- */
+
+.crt-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.22) 0px,
+    rgba(0, 0, 0, 0.22) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.crt-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.crt-roll {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 140px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(94, 255, 143, 0.04) 50%,
+    transparent 100%
+  );
+  animation: crt-roll 8s linear infinite;
+}
+
+@keyframes crt-roll {
+  from {
+    transform: translateY(-140px);
+  }
+  to {
+    transform: translateY(100vh);
+  }
+}
+
+.crt-flicker {
+  animation: crt-flicker 6s infinite steps(1);
+}
+
+@keyframes crt-flicker {
+  0%, 100% { opacity: 1; }
+  3% { opacity: 0.982; }
+  4% { opacity: 1; }
+  37% { opacity: 0.978; }
+  38% { opacity: 1; }
+  71% { opacity: 0.986; }
+  72% { opacity: 1; }
+}
+
+.phosphor-glow {
+  text-shadow: 0 0 6px rgba(94, 255, 143, 0.55);
+}
+
+.cursor-blink::after {
+  content: '█';
+  animation: cursor-blink 1.1s steps(1) infinite;
+}
+
+@keyframes cursor-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
