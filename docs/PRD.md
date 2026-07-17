@@ -43,6 +43,15 @@ Repeat usage (not one-time) by the builder and 2-3 invited users, each with a di
 - Era/time period filtering, letting a user explore the map bounded to a given decade or scene.
 - Replay value: multiple distinct paths through the same node, so revisiting a genre with different prior choices yields a different experience.
 
+## Vision — Spatial Exploration (Phase 5+)
+**Post-MVP.** Not today's build target; captured so direction isn't lost. Nothing here should shape current scope or timeline.
+
+- **Movement-through-space navigation** — the user moves through the archive as a space rather than paging through static cards and buttons; discovery feels like traveling, not clicking through a list.
+- **Geography and time as structured drill-down filters** — place and era sit alongside genre as first-class axes, so a user can drill from a genre into a region into a decade (or any order) rather than treating them as one-off filters.
+- **Album-artwork "spin wheel" browsing** — a physical, momentum-driven browsing interaction over album artwork, inspired by the iPod click wheel: flick through a crate of covers rather than scan a grid.
+- **Listen links at the point of discovery** — external links to hear the music (YouTube, Bandcamp) surfaced prominently the moment an artist is uncovered, not buried in a detail view.
+- **Overall goal:** the product should feel like a tangible, explorable museum of recorded music — a place you move through and handle artifacts in — rather than a list or database UI.
+
 ## Next Phase (deferred post-MVP)
 Explicitly out of scope for v1 and not to shape v1 scope or timeline:
 
