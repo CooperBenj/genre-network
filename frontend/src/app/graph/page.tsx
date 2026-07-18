@@ -3,29 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+import {
+  API_BASE_URL,
+  hasConfidentGenre,
+  type Band,
+  type Genre,
+} from '@/lib/catalog';
+import {
+  BandDossierPanel,
+  TIER_STYLE,
+  type Dossier,
+  type Tier,
+} from '@/components/band-dossier';
 
 const METERS_PER_ARTIFACT = 12;
 const SHAFT_BASE_DEPTH = 40;
 const METERS_PER_LEVEL = 450;
-
-type Genre = {
-  id: string;
-  name: string;
-  parent_genre_id: string | null;
-};
-
-type Band = {
-  id: string;
-  name: string;
-  country: string | null;
-  musicbrainz_id: string;
-  genre_id: string | null;
-  popularity: number | null;
-};
-
-type Tier = 'SURFACE CUT' | 'DEEP CUT' | 'BURIED' | 'LOST';
 
 type BandMeta = {
   rank: number;
@@ -35,37 +28,10 @@ type BandMeta = {
   serial: string;
 };
 
-type Dossier = {
-  name: string;
-  type: string | null;
-  begin: string | null;
-  end: string | null;
-  ended: boolean;
-  area: string | null;
-  begin_area: string | null;
-  release_groups: { title: string; year: string | null; type: string | null }[];
-  links: Record<string, string>;
-};
-
 type View = { kind: 'surface' } | { kind: 'shaft'; path: Genre[] };
 type ShaftRow = { kind: 'band'; band: Band } | { kind: 'portal'; genre: Genre };
 type LedgerEntry = { id: number; text: string };
 type DossierState = { band: Band; data: Dossier | 'loading' | 'error' } | null;
-
-const TIER_STYLE: Record<Tier, string> = {
-  'SURFACE CUT': 'text-bone/80 border-bone/30',
-  'DEEP CUT': 'text-brass border-brass/50',
-  BURIED: 'text-ember border-ember/50',
-  LOST: 'text-cold border-cold/50',
-};
-
-const LINK_SERVICES: { key: string; label: string; search: (q: string) => string }[] = [
-  { key: 'spotify', label: 'SPOTIFY', search: (q) => `https://open.spotify.com/search/${q}` },
-  { key: 'apple_music', label: 'APPLE', search: (q) => `https://music.apple.com/us/search?term=${q}` },
-  { key: 'youtube', label: 'YOUTUBE', search: (q) => `https://www.youtube.com/results?search_query=${q}` },
-  { key: 'bandcamp', label: 'BANDCAMP', search: (q) => `https://bandcamp.com/search?q=${q}` },
-  { key: 'soundcloud', label: 'SOUNDCLOUD', search: (q) => `https://soundcloud.com/search?q=${q}` },
-];
 
 function hashString(str: string): number {
   let hash = 0;
@@ -159,7 +125,7 @@ export default function GraphPage() {
   const bandsByGenre = useMemo(() => {
     const map = new Map<string, Band[]>();
     for (const band of bands) {
-      if (!band.genre_id) continue;
+      if (!band.genre_id || !hasConfidentGenre(band)) continue;
       const list = map.get(band.genre_id) ?? [];
       list.push(band);
       map.set(band.genre_id, list);
@@ -384,7 +350,9 @@ export default function GraphPage() {
     if (q.length < 2) return { genres: [], bands: [] };
     return {
       genres: genres.filter((g) => g.name.toLowerCase().includes(q)).slice(0, 6),
-      bands: bands.filter((b) => b.name.toLowerCase().includes(q)).slice(0, 8),
+      bands: bands
+        .filter((b) => hasConfidentGenre(b) && b.name.toLowerCase().includes(q))
+        .slice(0, 8),
     };
   }, [searchQuery, genres, bands]);
 
@@ -697,120 +665,13 @@ export default function GraphPage() {
     if (!dossier) return null;
     const { band, data } = dossier;
     const meta = bandMetaById.get(band.id);
-    const query = encodeURIComponent(band.name);
-    const links = typeof data === 'object' ? data.links : {};
-
     return (
-      <aside className="drawer-in fixed bottom-0 right-0 top-0 z-40 w-full max-w-md overflow-y-auto border-l border-steel bg-void/97 p-6 backdrop-blur">
-        <div className="mb-6 flex items-start justify-between">
-          <div>
-            <div className="mb-1 flex items-center gap-2 font-mono text-[10px]">
-              <span className="text-bone/35">{meta?.serial}</span>
-              <span className={`border px-1.5 py-0.5 tracking-widest ${TIER_STYLE[meta?.tier ?? 'LOST']}`}>
-                {meta?.tier}
-              </span>
-            </div>
-            <h3 className="font-display text-3xl uppercase tracking-wide text-bone">{band.name}</h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDossier(null)}
-            className="font-mono text-bone/40 hover:text-brass"
-            aria-label="Close dossier"
-          >
-            [x]
-          </button>
-        </div>
-
-        {data === 'loading' && (
-          <p className="cursor-blink font-mono text-xs text-bone/50">PULLING FILE FROM ARCHIVE</p>
-        )}
-        {data === 'error' && (
-          <p className="font-mono text-xs text-ember">
-            FILE CORRUPTED — the archive could not retrieve this dossier right now.
-          </p>
-        )}
-
-        {typeof data === 'object' && (
-          <>
-            <dl className="mb-6 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-steel py-4 font-mono text-xs">
-              <div>
-                <dt className="text-bone/35">STATUS</dt>
-                <dd className="text-bone/80">
-                  {data.ended ? `DISSOLVED ${data.end ?? ''}` : 'ACTIVE'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-bone/35">FORMED</dt>
-                <dd className="text-bone/80">{data.begin ?? 'UNKNOWN'}</dd>
-              </div>
-              <div>
-                <dt className="text-bone/35">ORIGIN</dt>
-                <dd className="text-bone/80">
-                  {[data.begin_area, data.area].filter(Boolean).join(', ') || 'UNKNOWN'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-bone/35">EXTRACTED AT</dt>
-                <dd className="text-brass">-{meta?.depth}m</dd>
-              </div>
-            </dl>
-
-            <div className="mb-6">
-              <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">LISTEN</p>
-              <div className="flex flex-wrap gap-2">
-                {LINK_SERVICES.map((service) => (
-                  <a
-                    key={service.key}
-                    href={links[service.key] ?? service.search(query)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`border px-2.5 py-1.5 font-mono text-[10px] tracking-widest transition-colors ${
-                      links[service.key]
-                        ? 'border-brass/60 text-brass hover:bg-brass hover:text-void'
-                        : 'border-steel text-bone/50 hover:border-bone/40 hover:text-bone'
-                    }`}
-                  >
-                    {service.label}
-                    {!links[service.key] && ' ↗'}
-                  </a>
-                ))}
-                {links.homepage && (
-                  <a
-                    href={links.homepage}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="border border-cold/50 px-2.5 py-1.5 font-mono text-[10px] tracking-widest text-cold hover:bg-cold hover:text-void"
-                  >
-                    SITE
-                  </a>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">
-                DISCOGRAPHY · {data.release_groups.length} RECORDS
-              </p>
-              {data.release_groups.length === 0 ? (
-                <p className="font-mono text-xs text-bone/40">no records catalogued.</p>
-              ) : (
-                <ul className="space-y-1.5 font-mono text-xs">
-                  {data.release_groups.map((rg, i) => (
-                    <li key={`${rg.title}-${i}`} className="flex gap-3">
-                      <span className="w-10 shrink-0 text-brass/80">{rg.year ?? '————'}</span>
-                      <span className="text-bone/80">{rg.title}</span>
-                      {rg.type && rg.type !== 'Album' && (
-                        <span className="text-bone/30">({rg.type})</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </>
-        )}
-      </aside>
+      <BandDossierPanel
+        bandName={band.name}
+        meta={meta ? { serial: meta.serial, tier: meta.tier, depth: meta.depth } : null}
+        data={data}
+        onClose={() => setDossier(null)}
+      />
     );
   }
 
