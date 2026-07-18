@@ -17,11 +17,24 @@ import type { Band, Genre } from '@/lib/catalog';
 export type Vec3 = [number, number, number];
 
 export const MARKER_Y = 1.8;
-const FALLBACK_RING_RADIUS = 130;
-const SUBGENRE_RING_RADIUS = 22;
-const MICROGENRE_RING_RADIUS = 9;
-const BAND_SCATTER_MIN = 4;
-const BAND_SCATTER_SPAN = 9;
+// Spread applied to the hand-authored cultural map: rings below widened, so
+// families need more room or their clusters interpenetrate.
+const CULTURAL_SPREAD = 1.6;
+const FALLBACK_RING_RADIUS = 210;
+// Ring radii are floors — rings grow with child count so neighbours keep at
+// least the given arc length between them instead of packing shoulder to
+// shoulder on a fixed circle.
+const SUBGENRE_RING_RADIUS = 32;
+const SUBGENRE_MIN_ARC = 24;
+const MICROGENRE_RING_RADIUS = 14;
+const MICROGENRE_MIN_ARC = 8;
+const BAND_SCATTER_MIN = 7;
+const BAND_SCATTER_SPAN = 14;
+
+/** Ring radius that guarantees `minArc` spacing between `count` children. */
+function ringRadius(base: number, count: number, minArc: number): number {
+  return Math.max(base, (count * minArc) / (2 * Math.PI));
+}
 
 // [x, z] per seed genre; ~250m playfield. Related genres are neighbours.
 const CULTURAL_XZ: Record<string, [number, number]> = {
@@ -87,7 +100,7 @@ export function computeGenreLayout(genres: Genre[]): Map<string, Vec3> {
   topLevel.forEach((genre) => {
     const known = CULTURAL_XZ[genre.name];
     if (known) {
-      positions.set(genre.id, [known[0], MARKER_Y, known[1]]);
+      positions.set(genre.id, [known[0] * CULTURAL_SPREAD, MARKER_Y, known[1] * CULTURAL_SPREAD]);
     } else {
       // Unknown top-level genres go on an outer ring so they stay reachable.
       const i = unplaced.indexOf(genre);
@@ -102,10 +115,11 @@ export function computeGenreLayout(genres: Genre[]): Map<string, Vec3> {
 
   const childrenOf = (parentId: string) => genres.filter((g) => g.parent_genre_id === parentId);
 
-  function placeChildren(parent: Genre, radius: number, y: number) {
+  function placeChildren(parent: Genre, base: number, minArc: number, y: number) {
     const parentPos = positions.get(parent.id);
     if (!parentPos) return;
     const children = childrenOf(parent.id);
+    const radius = ringRadius(base, children.length, minArc);
     const baseAngle = (hashString(parent.id) % 360) * (Math.PI / 180);
     children.forEach((child, i) => {
       const angle = baseAngle + (i / Math.max(children.length, 1)) * Math.PI * 2;
@@ -114,11 +128,11 @@ export function computeGenreLayout(genres: Genre[]): Map<string, Vec3> {
         y,
         parentPos[2] + Math.sin(angle) * radius,
       ]);
-      placeChildren(child, MICROGENRE_RING_RADIUS, MARKER_Y * 0.8);
+      placeChildren(child, MICROGENRE_RING_RADIUS, MICROGENRE_MIN_ARC, MARKER_Y * 0.8);
     });
   }
 
-  topLevel.forEach((genre) => placeChildren(genre, SUBGENRE_RING_RADIUS, MARKER_Y));
+  topLevel.forEach((genre) => placeChildren(genre, SUBGENRE_RING_RADIUS, SUBGENRE_MIN_ARC, MARKER_Y));
   return positions;
 }
 
