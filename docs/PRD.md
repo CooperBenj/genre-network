@@ -43,8 +43,8 @@ Repeat usage (not one-time) by the builder and 2-3 invited users, each with a di
 - Era/time period filtering, letting a user explore the map bounded to a given decade or scene.
 - Replay value: multiple distinct paths through the same node, so revisiting a genre with different prior choices yields a different experience.
 
-## Vision — Spatial Exploration (Phase 5+)
-**Post-MVP.** Not today's build target; captured so direction isn't lost. Nothing here should shape current scope or timeline.
+## Spatial Exploration — now the primary interface (July 2026 pivot)
+**Status change:** this section was written as a Phase 5+ vision; it is now the shipped direction. The 3D first-person field at `/explore` is the primary product interface — a deliberate architectural pivot, not an abandoned experiment (rationale in DECISIONS.md). The card-based `/graph` UI remains as a passive fallback with no further feature investment. Of the points below, movement-through-space navigation and tangible artifact interaction (band crystals with dossier link-outs) are live; geography/era drill-down remains future work.
 
 - **Movement-through-space navigation** — the user moves through the archive as a space rather than paging through static cards and buttons; discovery feels like traveling, not clicking through a list.
 - **Geography and time as structured drill-down filters** — place and era sit alongside genre as first-class axes, so a user can drill from a genre into a region into a decade (or any order) rather than treating them as one-off filters.

@@ -18,6 +18,11 @@ tag votes with a stored confidence score (`data/cleaning/reclean_genres.py`),
 genre-name audit added, and dossier release counts fixed to count official
 releases by type (studio album / EP / single / live / compilation).
 
-Experimental: a 3D first-person exploration view lives at `/explore`
-(React Three Fiber) alongside the card-based `/graph` descent UI — both stay
-until one is chosen as the product (PRD § Spatial Exploration vision).
+Interface pivot (July 2026): the 3D first-person field at `/explore`
+(React Three Fiber) **is the primary product interface**. Authenticated users
+land there; it carries auth gating, per-user fog-of-war persistence, ⌘K
+search-as-teleport, band dossiers, and the LOD/label/fog depth systems. The
+card-based `/graph` descent UI is retained as a passive fallback only — no
+further feature investment (see DECISIONS.md). This pulls the PRD's "Spatial
+Exploration (Phase 5+)" vision forward into the current product rather than
+deferring it.
