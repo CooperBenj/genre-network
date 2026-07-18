@@ -118,7 +118,9 @@ def print_tree_summary(tree_by_top_genre: dict[str, SubgenreTree]) -> None:
 def fetch_top_level_ids(client) -> dict[str, str]:
     """Look up ids for the existing top-level SEED_GENRES (parent_genre_id is null)."""
     existing = client.table("genres").select("id, name, parent_genre_id").execute().data
-    name_to_id = {row["name"]: row["id"] for row in existing if row["parent_genre_id"] is None}
+    name_to_id = {
+        row["name"]: row["id"] for row in existing if row["parent_genre_id"] is None
+    }
 
     missing = [name for name in SEED_GENRES if name not in name_to_id]
     if missing:
@@ -126,7 +128,9 @@ def fetch_top_level_ids(client) -> dict[str, str]:
         inserted = client.table("genres").insert(to_insert).execute().data
         for row in inserted:
             name_to_id[row["name"]] = row["id"]
-        print(f"Inserted {len(inserted)} missing top-level genre(s): {', '.join(missing)}")
+        print(
+            f"Inserted {len(inserted)} missing top-level genre(s): {', '.join(missing)}"
+        )
 
     return name_to_id
 
@@ -135,7 +139,9 @@ def insert_tree(
     client, top_genre_ids: dict[str, str], tree_by_top_genre: dict[str, SubgenreTree]
 ) -> None:
     """Insert subgenres, then micro-genres, skipping names that already exist."""
-    existing_names = {row["name"] for row in client.table("genres").select("name").execute().data}
+    existing_names = {
+        row["name"] for row in client.table("genres").select("name").execute().data
+    }
 
     subgenres_inserted = 0
     subgenres_skipped = 0

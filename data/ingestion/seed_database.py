@@ -98,10 +98,20 @@ def seed_genres(client) -> dict[str, str]:
     return name_to_id
 
 
-def seed_bands(client, cleaned_artists: list[dict], genre_name_to_id: dict[str, str]) -> None:
+def seed_bands(
+    client, cleaned_artists: list[dict], genre_name_to_id: dict[str, str]
+) -> None:
     """Insert cleaned artists as bands, skipping ones already present by musicbrainz_id."""
     existing = client.table("bands").select("musicbrainz_id").execute().data
-    existing_mbids = {row["musicbrainz_id"] for row in existing if row["musicbrainz_id"]}
+    existing_mbids = {
+        row["musicbrainz_id"] for row in existing if row["musicbrainz_id"]
+    }
+
+    try:
+        client.table("bands").select("genre_confidence").limit(1).execute()
+        has_confidence = True
+    except Exception:
+        has_confidence = False
 
     to_insert = []
     skipped_no_mbid = 0
@@ -119,14 +129,15 @@ def seed_bands(client, cleaned_artists: list[dict], genre_name_to_id: dict[str, 
         if genre_id is None:
             continue
 
-        to_insert.append(
-            {
-                "name": artist["name"],
-                "country": artist["country"] if artist["country"] != "?" else None,
-                "musicbrainz_id": mbid,
-                "genre_id": genre_id,
-            }
-        )
+        row = {
+            "name": artist["name"],
+            "country": artist["country"] if artist["country"] != "?" else None,
+            "musicbrainz_id": mbid,
+            "genre_id": genre_id,
+        }
+        if has_confidence and artist.get("confidence") is not None:
+            row["genre_confidence"] = artist["confidence"]
+        to_insert.append(row)
 
     inserted = []
     if to_insert:
@@ -144,7 +155,9 @@ def main() -> None:
     client = create_client(supabase_url, supabase_key)
 
     if not tables_exist(client):
-        print("genres/bands tables not found. Run this once in the Supabase SQL editor:\n")
+        print(
+            "genres/bands tables not found. Run this once in the Supabase SQL editor:\n"
+        )
         print(CREATE_TABLES_SQL)
         print("Then re-run this script to seed data.")
         return

@@ -10,8 +10,17 @@ carrying the search score into bands.popularity.
 Pull sizes are deliberately tiered so depth correlates with obscurity:
 level 2 pulls fewer artists than the surface, level 3 fewer still.
 
+Each candidate from tag search is verified against the artist's actual
+per-tag vote counts (data/cleaning/genre_confidence.py) before insert: the
+target genre — or one of its descendants — must score at least
+MIN_KEEP_CONFIDENCE, and the confidence is stored in bands.genre_confidence
+when that column exists. Tag search alone matches artists that have ever
+been tagged with the genre string regardless of weight, which is how
+mainstream artists got misfiled.
+
 Requires backend/.env credentials. Respects MusicBrainz's 1 req/sec limit;
-a full run over ~640 genres takes roughly 12 minutes.
+the per-artist verification lookup makes a full run substantially longer
+than the old search-only version (one extra request per new candidate).
 
 Usage:
     python data/ingestion/seed_deep_strata.py
@@ -31,7 +40,17 @@ sys.path.insert(0, str(INGESTION_DIR))
 sys.path.insert(0, str(CLEANING_DIR))
 
 from clean_artists import is_junk_name  # noqa: E402
-from musicbrainz import REQUEST_DELAY_SECONDS, fetch_artists_for_genre  # noqa: E402
+from genre_confidence import (  # noqa: E402
+    MIN_KEEP_CONFIDENCE,
+    GenreTree,
+    score_assignment,
+    weighted_tags,
+)
+from musicbrainz import (  # noqa: E402
+    REQUEST_DELAY_SECONDS,
+    fetch_artist_details,
+    fetch_artists_for_genre,
+)
 
 BACKEND_ENV_PATH = INGESTION_DIR.parent.parent / "backend" / ".env"
 load_dotenv(BACKEND_ENV_PATH)
@@ -86,6 +105,12 @@ def main() -> None:
 
     genres = fetch_all_rows(client, "genres", "id, name, parent_genre_id")
     levels = genre_levels(genres)
+    tree = GenreTree(genres)
+    try:
+        client.table("bands").select("genre_confidence").limit(1).execute()
+        has_confidence = True
+    except Exception:
+        has_confidence = False
     existing = {
         row["musicbrainz_id"]
         for row in fetch_all_rows(client, "bands", "id, musicbrainz_id")
@@ -114,19 +139,36 @@ def main() -> None:
             name = artist.get("name", "")
             if not mbid or mbid in existing or is_junk_name(name):
                 continue
+
+            # Verify the placement against the artist's actual tag votes;
+            # search membership alone is too permissive.
+            try:
+                details = fetch_artist_details(mbid)
+            except Exception as exc:  # noqa: BLE001 - log and skip per artist
+                print(f"    tag lookup failed for {name}: {exc}")
+                time.sleep(REQUEST_DELAY_SECONDS)
+                continue
+            time.sleep(REQUEST_DELAY_SECONDS)
+            confidence, _reason = score_assignment(
+                weighted_tags(details), genre["id"], tree
+            )
+            if confidence is None or confidence < MIN_KEEP_CONFIDENCE:
+                continue
+
             try:
                 score = int(artist.get("score", 0))
             except (TypeError, ValueError):
                 score = None
-            to_insert.append(
-                {
-                    "name": name,
-                    "country": artist.get("country") or None,
-                    "musicbrainz_id": mbid,
-                    "genre_id": genre["id"],
-                    "popularity": score,
-                }
-            )
+            row = {
+                "name": name,
+                "country": artist.get("country") or None,
+                "musicbrainz_id": mbid,
+                "genre_id": genre["id"],
+                "popularity": score,
+            }
+            if has_confidence:
+                row["genre_confidence"] = confidence
+            to_insert.append(row)
             existing.add(mbid)
 
         if to_insert:
