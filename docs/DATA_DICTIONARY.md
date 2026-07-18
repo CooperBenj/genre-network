@@ -26,8 +26,9 @@ behavior (the global flag is reporting-only, not persisted here).
 | name | text | Band name | Cross-source resolution |
 | country | text | Country of origin | MusicBrainz |
 | musicbrainz_id | text, unique | External ID | MusicBrainz |
-| genre_id | uuid, references genres(id) | Assigned genre (may be any level of the hierarchy — deep-strata bands attach to sub/micro-genres via `data/ingestion/seed_deep_strata.py`) | Inference step |
+| genre_id | uuid, references genres(id), nullable | Assigned genre (may be any level of the hierarchy — deep-strata bands attach to sub/micro-genres via `data/ingestion/seed_deep_strata.py`). NULL when a placement was removed because the artist's MusicBrainz tag votes contradicted it (`data/cleaning/reclean_genres.py`) | Inference step |
 | popularity | int, nullable | Prominence proxy (MusicBrainz search score, 0-100); drives surface-to-deep artifact placement and rarity tiers in the frontend. NULL renders as the deepest tier. Upgrade path: Last.fm/Wikidata enrichment (PRD § Next Phase) | MusicBrainz, `backfill_popularity.py` |
+| genre_confidence | real, nullable | How well the artist's MusicBrainz per-tag vote counts support `genre_id` (0-1, scale in `data/cleaning/genre_confidence.py`: ≥0.9 top-2 voted tag, 0.5 display threshold, ≤0.2 contradicted). NULL = no community tag data (kept visible). The frontend hides bands below 0.5. Column added via `ALTER TABLE bands ADD COLUMN IF NOT EXISTS genre_confidence real;` | `reclean_genres.py` / seed scripts |
 
 ## user_explored_genres
 Per-user fog-of-war state: one row per (user, genre) the user has uncovered on the

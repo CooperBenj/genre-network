@@ -26,3 +26,6 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+
+# Local MusicBrainz response cache (data/cleaning/reclean_genres.py)
+data/cleaning/.mb_cache/
