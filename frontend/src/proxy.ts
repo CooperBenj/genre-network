@@ -28,16 +28,21 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const isRoot = request.nextUrl.pathname === '/';
+  const isProtected =
+    isRoot ||
+    request.nextUrl.pathname.startsWith('/graph') ||
+    request.nextUrl.pathname.startsWith('/explore');
 
-  if (!user && (request.nextUrl.pathname.startsWith('/graph') || isRoot)) {
+  if (!user && isProtected) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     return NextResponse.redirect(url);
   }
 
+  // /explore is the primary interface; /graph stays reachable as fallback.
   if (user && isRoot) {
     const url = request.nextUrl.clone();
-    url.pathname = '/graph';
+    url.pathname = '/explore';
     return NextResponse.redirect(url);
   }
 
@@ -45,5 +50,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/graph/:path*'],
+  matcher: ['/', '/graph/:path*', '/explore/:path*'],
 };

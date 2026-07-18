@@ -19,6 +19,7 @@ import {
   type Band,
   type Genre,
 } from '@/lib/catalog';
+import { fetchExploredGenres, persistExploredGenre } from '@/lib/explored';
 import { BandDossierPanel, type Dossier } from '@/components/band-dossier';
 import { bandPosition, computeGenreLayout, levelOf, type Vec3 } from './layout3d';
 import { EYE_HEIGHT, World, type ArtifactData, type MarkerData } from './world';
@@ -68,14 +69,7 @@ function ExploreField() {
         const bandsData: Band[] = await bandsRes.json();
         const user = userRes.data.user;
 
-        let exploredIds = new Set<string>();
-        if (user) {
-          const { data } = await supabase
-            .from('user_explored_genres')
-            .select('genre_id')
-            .eq('user_id', user.id);
-          if (data) exploredIds = new Set(data.map((r) => r.genre_id as string));
-        }
+        const exploredIds = user ? await fetchExploredGenres(user.id) : new Set<string>();
         if (cancelled) return;
         userIdRef.current = user?.id ?? null;
         setGenres(genresData);
@@ -133,14 +127,7 @@ function ExploreField() {
 
   const persistExplored = useCallback((genreId: string) => {
     const userId = userIdRef.current;
-    if (!userId) return;
-    const supabase = createClient();
-    supabase
-      .from('user_explored_genres')
-      .insert({ user_id: userId, genre_id: genreId })
-      .then(({ error: insertError }) => {
-        if (insertError) console.error('explore insert failed:', insertError.message);
-      });
+    if (userId) persistExploredGenre(userId, genreId);
   }, []);
 
   const explore = useCallback(

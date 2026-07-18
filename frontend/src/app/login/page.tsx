@@ -24,7 +24,7 @@ function LoginForm() {
       setError(error.message);
       return;
     }
-    router.push('/graph');
+    router.push('/explore');
   }
 
   async function handleSignUp() {
@@ -45,7 +45,7 @@ function LoginForm() {
       setCheckEmail(true);
       return;
     }
-    router.push('/graph');
+    router.push('/explore');
   }
 
   return (
