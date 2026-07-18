@@ -13,6 +13,12 @@
 // genre they belong to.
 
 import type { Band, Genre } from '@/lib/catalog';
+import ringOrderJson from './ring-order.json';
+
+// Affinity-informed sibling order per parent (data/cleaning/genre_affinity.py
+// emits this from MusicBrainz tag-vote co-occurrence). Parents not listed
+// keep database order.
+const RING_ORDER = ringOrderJson as Record<string, string[]>;
 
 export type Vec3 = [number, number, number];
 
@@ -113,7 +119,18 @@ export function computeGenreLayout(genres: Genre[]): Map<string, Vec3> {
     }
   });
 
-  const childrenOf = (parentId: string) => genres.filter((g) => g.parent_genre_id === parentId);
+  const childrenOf = (parentId: string) => {
+    const kids = genres.filter((g) => g.parent_genre_id === parentId);
+    const order = RING_ORDER[parentId];
+    if (!order) return kids;
+    // Affinity-ordered ids first (culturally close siblings become ring
+    // neighbours); ids the emitted order doesn't know keep database order.
+    const rank = new Map(order.map((id, i) => [id, i]));
+    return kids
+      .map((kid, i) => ({ kid, key: rank.has(kid.id) ? rank.get(kid.id)! : order.length + i }))
+      .sort((a, b) => a.key - b.key)
+      .map((entry) => entry.kid);
+  };
 
   function placeChildren(parent: Genre, base: number, minArc: number, y: number) {
     const parentPos = positions.get(parent.id);
