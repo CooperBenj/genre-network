@@ -486,6 +486,115 @@ function ScaleFalloff({ targets }: { targets: React.RefObject<Map<string, THREE.
   return null;
 }
 
+// Far instances beyond this distance are dropped from the buffer entirely:
+// fogExp2 at density 0.022 leaves <0.5% of them visible past ~110 u, so
+// culling at 120 changes no visible pixel but keeps the vertex load
+// proportional to what the fog actually shows (matters most under software
+// GL, where instancing's frustumCulled=false would otherwise shade every
+// instance in the archive every frame).
+const FAR_INSTANCE_CULL = 120;
+
+/** Compact-pack the fog-visible far tier of one InstancedMesh each sweep:
+ * instances whose near LOD is active or that sit beyond the fog horizon are
+ * skipped; the rest get position, distance-falloff scale, and color. */
+function placeFarInstances<T extends { position: Vec3 }>(
+  mesh: THREE.InstancedMesh | null,
+  list: T[],
+  threshold: number,
+  cam: THREE.Vector3,
+  dummy: THREE.Object3D,
+  colorTmp: THREE.Color,
+  colorOf: (item: T) => string,
+) {
+  if (!mesh) return;
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i].position;
+    const d = Math.hypot(cam.x - p[0], cam.z - p[2]);
+    if (d < threshold || d > FAR_INSTANCE_CULL) continue;
+    dummy.position.set(p[0], p[1], p[2]);
+    dummy.scale.setScalar(Math.max(SCALE_MIN, SCALE_FULL_WITHIN / d));
+    dummy.updateMatrix();
+    mesh.setMatrixAt(n, dummy.matrix);
+    mesh.setColorAt(n, colorTmp.set(colorOf(list[i])));
+    n += 1;
+  }
+  mesh.count = n;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+}
+
+/** Every far-LOD glow in the scene, drawn as one InstancedMesh per marker
+ * level plus one for band artifacts — 4 draw calls total regardless of
+ * count. At full scale (~4,600 objects) per-object far meshes cost ~4,400
+ * draw calls at overview vantages, which is CPU driver overhead on any
+ * hardware; instancing collapses it. Near representations stay individual
+ * meshes (they need emissive materials, halos, and picking); each object's
+ * far instance is scaled to 0 while its near LOD is active, and takes the
+ * same extra distance falloff ScaleFalloff applies to near markers. */
+function FarInstances({
+  markers,
+  artifacts,
+}: {
+  markers: MarkerData[];
+  artifacts: ArtifactData[];
+}) {
+  const genreRefs = useRef<(THREE.InstancedMesh | null)[]>([null, null, null]);
+  const bandRef = useRef<THREE.InstancedMesh | null>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const colorTmp = useMemo(() => new THREE.Color(), []);
+  const tick = useRef(0);
+
+  const byLevel = useMemo(
+    () => [1, 2, 3].map((lvl) => markers.filter((m) => m.level === lvl)),
+    [markers],
+  );
+
+  useFrame((state) => {
+    tick.current += 1;
+    if (tick.current % 6 !== 0) return;
+    const cam = state.camera.position;
+    byLevel.forEach((group, gi) =>
+      placeFarInstances(genreRefs.current[gi], group, LOD_NEAR, cam, dummy, colorTmp, (m) =>
+        genreColor(m.genre.name),
+      ),
+    );
+    placeFarInstances(bandRef.current, artifacts, LOD_NEAR * 0.6, cam, dummy, colorTmp, (a) =>
+      bandColor(a.band.popularity),
+    );
+  });
+
+  return (
+    <>
+      {byLevel.map((group, gi) => (
+        <instancedMesh
+          key={gi}
+          ref={(m: THREE.InstancedMesh | null) => {
+            genreRefs.current[gi] = m;
+            if (m) m.count = 0; // nothing renders until the first sweep packs it
+          }}
+          args={[undefined, undefined, Math.max(group.length, 1)]}
+          frustumCulled={false}
+        >
+          <sphereGeometry args={[MARKER_RADIUS[gi + 1] ?? 0.65, 8, 8]} />
+          <meshBasicMaterial toneMapped={false} />
+        </instancedMesh>
+      ))}
+      <instancedMesh
+        ref={(m: THREE.InstancedMesh | null) => {
+          bandRef.current = m;
+          if (m) m.count = 0; // nothing renders until the first sweep packs it
+        }}
+        args={[undefined, undefined, Math.max(artifacts.length, 1)]}
+        frustumCulled={false}
+      >
+        <octahedronGeometry args={[0.45, 0]} />
+        <meshBasicMaterial />
+      </instancedMesh>
+    </>
+  );
+}
+
 /** LOD genre marker: labelled glow up close, bare low-poly glow far away. */
 function GenreMarker({
   marker,
@@ -520,11 +629,8 @@ function GenreMarker({
           <meshBasicMaterial color={color} transparent opacity={0.14} depthWrite={false} />
         </mesh>
       </group>
-      {/* far: cheap 8-segment glow */}
-      <mesh>
-        <sphereGeometry args={[radius, 8, 8]} />
-        <meshBasicMaterial color={color} toneMapped={false} />
-      </mesh>
+      {/* far: nothing per-object — FarInstances draws all far glows */}
+      <group />
     </Detailed>
   );
 }
@@ -557,10 +663,8 @@ function BandArtifact({
           <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.1} />
         </mesh>
       </group>
-      <mesh userData={{ bandId: band.id }}>
-        <octahedronGeometry args={[0.45, 0]} />
-        <meshBasicMaterial color={color} />
-      </mesh>
+      {/* far: nothing per-object — FarInstances draws all far specks */}
+      <group />
     </Detailed>
   );
 }
@@ -696,6 +800,7 @@ export function World({
           registerScaleTarget={registerScaleTarget}
         />
       ))}
+      <FarInstances markers={markers} artifacts={artifacts} />
       <NearLabels specs={labelSpecs} />
       <ScaleFalloff targets={scaleTargets} />
 
