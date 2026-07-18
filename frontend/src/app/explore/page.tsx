@@ -36,7 +36,10 @@ export default function ExplorePage() {
 
 function ExploreField() {
   // ?reveal=all skips fog-of-war locally — LOD/perf testing and previews.
-  const revealAll = useSearchParams().get('reveal') === 'all';
+  // ?debug=1 logs [explore-perf] fps/draw-call/memory lines to the console.
+  const searchParams = useSearchParams();
+  const revealAll = searchParams.get('reveal') === 'all';
+  const debugPerf = searchParams.get('debug') === '1';
   const [genres, setGenres] = useState<Genre[]>([]);
   const [bands, setBands] = useState<Band[]>([]);
   const [explored, setExplored] = useState<Set<string>>(new Set());
@@ -142,20 +145,12 @@ function ExploreField() {
     [revealAll, explored, persistExplored],
   );
 
-  /** Ancestor chain (top-level -> genre), exploring every step. */
-  const exploreChain = useCallback(
-    (genre: Genre) => {
-      const chain: Genre[] = [genre];
-      let current = genre;
-      while (current.parent_genre_id) {
-        const parent = genreById.get(current.parent_genre_id);
-        if (!parent) break;
-        chain.unshift(parent);
-        current = parent;
-      }
-      chain.forEach((g) => explore(g));
-    },
-    [genreById, explore],
+  // Fog-of-war reachability: a genre marker exists in the world only when
+  // it's top-level or its parent is explored. Search must respect this —
+  // teleporting may not unseal ancestors as a side effect.
+  const isReachable = useCallback(
+    (genre: Genre) => !genre.parent_genre_id || isExplored(genre.parent_genre_id),
+    [isExplored],
   );
 
   const openDossier = useCallback((band: Band) => {
@@ -182,29 +177,29 @@ function ExploreField() {
 
   const teleportToGenre = useCallback(
     (genre: Genre) => {
+      if (!isReachable(genre)) return; // locked results are not selectable
       setSearchOpen(false);
       setSearchQuery('');
-      exploreChain(genre);
       const position = positions.get(genre.id);
       if (position) setTeleportTarget(position);
     },
-    [exploreChain, positions],
+    [isReachable, positions],
   );
 
   const teleportToBand = useCallback(
     (band: Band) => {
       const genre = band.genre_id ? genreById.get(band.genre_id) : null;
-      if (!genre) return;
+      // Band artifacts exist only once their genre is explored.
+      if (!genre || !isExplored(genre.id)) return;
       setSearchOpen(false);
       setSearchQuery('');
-      exploreChain(genre);
       const genrePos = positions.get(genre.id);
       if (genrePos) {
         setTeleportTarget(bandPosition(band, genrePos));
         pendingDossierRef.current = band;
       }
     },
-    [genreById, exploreChain, positions],
+    [genreById, isExplored, positions],
   );
 
   const onTeleportArrive = useCallback(() => {
@@ -250,16 +245,25 @@ function ExploreField() {
     [],
   );
 
+  // Locked results (fog-of-war says they don't exist yet) surface as sealed
+  // and unselectable rather than silently missing — the archive admits it
+  // holds the record without revealing where it lives.
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (q.length < 2) return { genres: [], bands: [] };
     return {
-      genres: genres.filter((g) => g.name.toLowerCase().includes(q)).slice(0, 6),
+      genres: genres
+        .filter((g) => g.name.toLowerCase().includes(q))
+        .map((genre) => ({ genre, locked: !isReachable(genre) }))
+        .sort((a, b) => Number(a.locked) - Number(b.locked))
+        .slice(0, 6),
       bands: bands
-        .filter((b) => hasConfidentGenre(b) && b.name.toLowerCase().includes(q))
+        .filter((b) => hasConfidentGenre(b) && b.genre_id && b.name.toLowerCase().includes(q))
+        .map((band) => ({ band, locked: !isExplored(band.genre_id as string) }))
+        .sort((a, b) => Number(a.locked) - Number(b.locked))
         .slice(0, 8),
     };
-  }, [searchQuery, genres, bands]);
+  }, [searchQuery, genres, bands, isReachable, isExplored]);
 
   const onLockChange = useCallback((isLocked: boolean) => {
     setLocked(isLocked);
@@ -284,6 +288,7 @@ function ExploreField() {
           locked={locked}
           teleportTarget={teleportTarget}
           unlockSignal={unlockSignal}
+          debugLog={debugPerf}
           onLockChange={onLockChange}
           onExplore={explore}
           onBandPick={onBandPick}
@@ -350,14 +355,22 @@ function ExploreField() {
             {searchResults.genres.length > 0 && (
               <p className="mb-1 px-1 font-mono text-[10px] tracking-[0.3em] text-bone/35">GENRES</p>
             )}
-            {searchResults.genres.map((genre) => (
+            {searchResults.genres.map(({ genre, locked }) => (
               <button
                 key={genre.id}
                 type="button"
+                disabled={locked}
                 onClick={() => teleportToGenre(genre)}
-                className="block w-full px-2 py-1.5 text-left font-mono text-xs text-bone/80 hover:bg-steel/40 hover:text-brass"
+                className={
+                  locked
+                    ? 'block w-full cursor-not-allowed px-2 py-1.5 text-left font-mono text-xs text-bone/25'
+                    : 'block w-full px-2 py-1.5 text-left font-mono text-xs text-bone/80 hover:bg-steel/40 hover:text-brass'
+                }
               >
                 {genre.name}
+                {locked && (
+                  <span className="ml-2 text-[10px] tracking-[0.25em] text-ember/60">SEALED</span>
+                )}
               </button>
             ))}
             {searchResults.bands.length > 0 && (
@@ -365,17 +378,26 @@ function ExploreField() {
                 BANDS
               </p>
             )}
-            {searchResults.bands.map((band) => (
+            {searchResults.bands.map(({ band, locked }) => (
               <button
                 key={band.id}
                 type="button"
+                disabled={locked}
                 onClick={() => teleportToBand(band)}
-                className="block w-full px-2 py-1.5 text-left font-mono text-xs text-bone/80 hover:bg-steel/40 hover:text-brass"
+                className={
+                  locked
+                    ? 'block w-full cursor-not-allowed px-2 py-1.5 text-left font-mono text-xs text-bone/25'
+                    : 'block w-full px-2 py-1.5 text-left font-mono text-xs text-bone/80 hover:bg-steel/40 hover:text-brass'
+                }
               >
                 {band.name}
+                {/* a sealed band's genre is the discovery — don't reveal it */}
                 <span className="ml-2 text-bone/35">
-                  {band.genre_id ? genreById.get(band.genre_id)?.name : ''}
+                  {locked ? '' : band.genre_id ? genreById.get(band.genre_id)?.name : ''}
                 </span>
+                {locked && (
+                  <span className="ml-2 text-[10px] tracking-[0.25em] text-ember/60">SEALED</span>
+                )}
               </button>
             ))}
           </div>

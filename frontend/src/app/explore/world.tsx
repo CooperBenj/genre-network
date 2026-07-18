@@ -221,24 +221,59 @@ function WasdMovement({ enabled }: { enabled: boolean }) {
   return null;
 }
 
-/** Smoothly flies the camera to `target`, stopping a few meters short. */
+// Fast-travel flight duration. Fixed-length and eased so search teleports
+// read as travel across the field, not a cut.
+const FLIGHT_SECONDS = 1.6;
+
+/** Flies the camera to `target` over FLIGHT_SECONDS, stopping a few meters
+ * short and turning to face the destination. Position and orientation are
+ * smoothstep-interpolated from wherever the camera was when the flight
+ * began; mouse-look resumes from the arrival orientation. */
 function Teleport({ target, onArrive }: { target: Vec3 | null; onArrive: () => void }) {
-  const dest = useRef(new THREE.Vector3());
+  const flight = useRef<{
+    from: THREE.Vector3;
+    fromQuat: THREE.Quaternion;
+    to: THREE.Vector3;
+    toQuat: THREE.Quaternion;
+    t: number;
+  } | null>(null);
+
   useFrame((state, delta) => {
-    if (!target) return;
+    if (!target) {
+      flight.current = null;
+      return;
+    }
     const camera = state.camera;
-    const dx = camera.position.x - target[0];
-    const dz = camera.position.z - target[2];
-    const away = Math.hypot(dx, dz) || 1;
-    dest.current.set(
-      target[0] + (dx / away) * 6,
-      EYE_HEIGHT,
-      target[2] + (dz / away) * 6,
-    );
-    const t = 1 - Math.exp(-3.5 * delta);
-    camera.position.lerp(dest.current, t);
-    camera.lookAt(target[0], target[1], target[2]);
-    if (camera.position.distanceTo(dest.current) < 0.4) onArrive();
+    if (!flight.current) {
+      const dx = camera.position.x - target[0];
+      const dz = camera.position.z - target[2];
+      const away = Math.hypot(dx, dz) || 1;
+      const to = new THREE.Vector3(
+        target[0] + (dx / away) * 6,
+        EYE_HEIGHT,
+        target[2] + (dz / away) * 6,
+      );
+      const look = new THREE.Matrix4();
+      look.lookAt(to, new THREE.Vector3(target[0], target[1], target[2]), THREE.Object3D.DEFAULT_UP);
+      flight.current = {
+        from: camera.position.clone(),
+        fromQuat: camera.quaternion.clone(),
+        to,
+        toQuat: new THREE.Quaternion().setFromRotationMatrix(look),
+        t: 0,
+      };
+    }
+    const f = flight.current;
+    // Clamp delta: one multi-second software-GL frame must not snap the
+    // whole flight, and a background-tab resume must not overshoot.
+    f.t = Math.min(1, f.t + Math.min(delta, 0.1) / FLIGHT_SECONDS);
+    const s = f.t * f.t * (3 - 2 * f.t);
+    camera.position.lerpVectors(f.from, f.to, s);
+    camera.quaternion.slerpQuaternions(f.fromQuat, f.toQuat, s);
+    if (f.t >= 1) {
+      flight.current = null;
+      onArrive();
+    }
   });
   return null;
 }
@@ -273,6 +308,8 @@ type ExploreDebug = {
   fps: number;
   objects: number;
   labelsVisible: number;
+  drawCalls: number;
+  triangles: number;
   geometries: number;
   textures: number;
   programs: number;
@@ -293,11 +330,12 @@ type ExploreDebug = {
  * mutated in place — the probe must not allocate inside the loop it observes.
  * `contexts` counts canvas mounts (2 in dev: StrictMode remount deliberately
  * loses the first context); `contextLost` counts losses on the live canvas. */
-function DebugProbe({ objectCount }: { objectCount: number }) {
+function DebugProbe({ objectCount, verbose }: { objectCount: number; verbose: boolean }) {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
   const setFrameloop = useThree((s) => s.setFrameloop);
-  const frames = useRef({ count: 0, since: 0 });
+  const frames = useRef({ count: 0, since: 0, lastLog: 0 });
+  const draws = useRef({ calls: 0, triangles: 0 });
   const debug = useRef<ExploreDebug | null>(null);
 
   useEffect(() => {
@@ -307,6 +345,8 @@ function DebugProbe({ objectCount }: { objectCount: number }) {
       fps: 0,
       objects: 0,
       labelsVisible: 0,
+      drawCalls: 0,
+      triangles: 0,
       geometries: 0,
       textures: 0,
       programs: 0,
@@ -331,6 +371,15 @@ function DebugProbe({ objectCount }: { objectCount: number }) {
   }, [gl, camera, setFrameloop]);
 
   useFrame((state) => {
+    // Per-frame draw stats: three normally resets renderer.info after every
+    // render, zeroing it before this pre-render callback can read it. Own
+    // the reset instead: capture last frame's numbers, then reset manually.
+    const info = state.gl.info;
+    info.autoReset = false;
+    draws.current.calls = info.render.calls;
+    draws.current.triangles = info.render.triangles;
+    info.reset();
+
     const f = frames.current;
     const now = performance.now();
     if (f.since === 0) {
@@ -344,10 +393,19 @@ function DebugProbe({ objectCount }: { objectCount: number }) {
         state.camera.position.toArray(dbg.camera);
         dbg.fps = Math.round((f.count / (now - f.since)) * 1000);
         dbg.objects = objectCount;
-        const info = state.gl.info;
+        dbg.drawCalls = draws.current.calls;
+        dbg.triangles = draws.current.triangles;
         dbg.geometries = info.memory.geometries;
         dbg.textures = info.memory.textures;
         dbg.programs = info.programs?.length ?? 0;
+        if (verbose && now - f.lastLog >= 5000) {
+          f.lastLog = now;
+          console.info(
+            `[explore-perf] fps=${dbg.fps} draws=${dbg.drawCalls} tris=${dbg.triangles}` +
+              ` labels=${dbg.labelsVisible} objects=${dbg.objects}` +
+              ` geometries=${dbg.geometries} textures=${dbg.textures} programs=${dbg.programs}`,
+          );
+        }
       }
       f.count = 0;
       f.since = now;
@@ -503,6 +561,7 @@ export function World({
   locked,
   teleportTarget,
   unlockSignal,
+  debugLog,
   onLockChange,
   onExplore,
   onBandPick,
@@ -513,6 +572,7 @@ export function World({
   locked: boolean;
   teleportTarget: Vec3 | null;
   unlockSignal: number;
+  debugLog: boolean;
   onLockChange: (locked: boolean) => void;
   onExplore: (genre: Genre) => void;
   onBandPick: (bandId: string) => void;
@@ -609,7 +669,7 @@ export function World({
       <ProximityExplorer markers={markers} onExplore={onExplore} />
       <CrosshairPicker locked={locked} meshes={bandMeshes} onPick={onBandPick} />
       <Teleport target={teleportTarget} onArrive={onTeleportArrive} />
-      <DebugProbe objectCount={markers.length + artifacts.length} />
+      <DebugProbe objectCount={markers.length + artifacts.length} verbose={debugLog} />
     </>
   );
 }
