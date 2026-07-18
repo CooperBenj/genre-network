@@ -12,3 +12,12 @@
 | 5 | Polish & invite | Theming, deeper genre coverage, invite flow | Not started |
 
 Current phase: 3 done; Phase 4 (AI layer) is next, not yet started. Data depth also expanded within Phase 1's scope: 4,058 bands seeded across 664 genres (initial ~80, then 1,158 across 20 top-level genres, then deep-strata seeding).
+
+Data-quality pass (July 2026): genre placements re-verified against MusicBrainz
+tag votes with a stored confidence score (`data/cleaning/reclean_genres.py`),
+genre-name audit added, and dossier release counts fixed to count official
+releases by type (studio album / EP / single / live / compilation).
+
+Experimental: a 3D first-person exploration view lives at `/explore`
+(React Three Fiber) alongside the card-based `/graph` descent UI — both stay
+until one is chosen as the product (PRD § Spatial Exploration vision).
