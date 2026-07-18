@@ -6,8 +6,8 @@
 // Markers switch level-of-detail by camera distance: within LOD_NEAR they
 // render a labelled, haloed sphere; beyond it, a bare low-poly glow.
 
-import { useCallback, useEffect, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { advance, useFrame, useThree } from '@react-three/fiber';
 import { Detailed, PointerLockControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Band, Genre } from '@/lib/catalog';
@@ -23,8 +23,20 @@ const PITCH_MARGIN = 0.2;
 const EXPLORE_RADIUS = 7;
 // Crosshair picks up band artifacts within this range.
 const PICK_RANGE = 20;
-// Full-detail (label + halo) markers within this distance; sprites beyond.
+// Full-detail (halo) markers within this distance; cheap glows beyond.
 export const LOD_NEAR = 48;
+// Text labels only exist this close to the camera — beyond it, markers are
+// shape + color only. Game-world label culling: without it every name in
+// the field renders at once and the scene reads as a flat tag cloud.
+export const LABEL_RANGE = 18;
+// Hard cap on simultaneous labels; nearest win. Even within LABEL_RANGE a
+// dense cluster can put 25+ names in range, which is unreadable.
+export const MAX_LABELS = 12;
+// Extra distance falloff on top of natural perspective: full size up close,
+// then scale shrinks ~1/d so apparent size drops ~1/d² — near markers read
+// meaningfully larger than far ones instead of a uniform bead string.
+const SCALE_FULL_WITHIN = 12;
+const SCALE_MIN = 0.35;
 
 export const FOG_COLOR = '#0b0d12';
 
@@ -111,6 +123,57 @@ function SpriteLabel({
 
 export type MarkerData = { genre: Genre; position: Vec3; level: number; explored: boolean };
 export type ArtifactData = { band: Band; position: Vec3 };
+
+type LabelSpec = { id: string; text: string; color: string; fontSize: number; position: Vec3 };
+
+/** Renders text labels only for objects within LABEL_RANGE of the camera.
+ * One component owns every label in the scene (instead of one sprite per
+ * marker) so visibility is a single distance sweep, and so a global cap can
+ * prioritize the nearest names. Sweeps a few times a second, not per frame;
+ * setState only fires when the visible set actually changes. */
+function NearLabels({ specs }: { specs: LabelSpec[] }) {
+  const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  const tick = useRef(0);
+
+  useFrame((state) => {
+    tick.current += 1;
+    if (tick.current % 10 !== 0) return;
+    const cam = state.camera.position;
+    const inRange: { id: string; d2: number }[] = [];
+    for (const spec of specs) {
+      const dx = cam.x - spec.position[0];
+      const dz = cam.z - spec.position[2];
+      const d2 = dx * dx + dz * dz;
+      if (d2 < LABEL_RANGE * LABEL_RANGE) inRange.push({ id: spec.id, d2 });
+    }
+    inRange.sort((a, b) => a.d2 - b.d2);
+    const ids = inRange.slice(0, MAX_LABELS).map((entry) => entry.id);
+    setVisibleIds((prev) =>
+      prev.length === ids.length && prev.every((id, i) => id === ids[i]) ? prev : ids,
+    );
+    const w = window as unknown as { __exploreDebug?: { labelsVisible: number } };
+    if (w.__exploreDebug) w.__exploreDebug.labelsVisible = ids.length;
+  });
+
+  const byId = useMemo(() => new Map(specs.map((s) => [s.id, s])), [specs]);
+  return (
+    <>
+      {visibleIds.map((id) => {
+        const spec = byId.get(id);
+        if (!spec) return null;
+        return (
+          <SpriteLabel
+            key={spec.id}
+            text={spec.text}
+            color={spec.color}
+            fontSize={spec.fontSize}
+            position={spec.position}
+          />
+        );
+      })}
+    </>
+  );
+}
 
 /** WASD/arrow movement on the ground plane, active while pointer is locked. */
 function WasdMovement({ enabled }: { enabled: boolean }) {
@@ -209,11 +272,20 @@ type ExploreDebug = {
   camera: number[];
   fps: number;
   objects: number;
+  labelsVisible: number;
   geometries: number;
   textures: number;
   programs: number;
   contexts: number;
   contextLost: number;
+  /** Test hook: teleport the camera to (x, z) facing yawDeg (0 = -Z). */
+  set?: (x: number, z: number, yawDeg: number) => void;
+  /** Test hooks: stop/restart the frameloop so CDP screenshots don't starve
+   * behind software-GL rendering, and render one frame synchronously while
+   * paused (canvas.toDataURL in the same task then captures the buffer). */
+  pause?: () => void;
+  resume?: () => void;
+  advance?: () => void;
 };
 
 /** Exposes camera position, frame timing, GPU resource counts, and context
@@ -223,6 +295,8 @@ type ExploreDebug = {
  * loses the first context); `contextLost` counts losses on the live canvas. */
 function DebugProbe({ objectCount }: { objectCount: number }) {
   const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  const setFrameloop = useThree((s) => s.setFrameloop);
   const frames = useRef({ count: 0, since: 0 });
   const debug = useRef<ExploreDebug | null>(null);
 
@@ -232,6 +306,7 @@ function DebugProbe({ objectCount }: { objectCount: number }) {
       camera: [0, 0, 0],
       fps: 0,
       objects: 0,
+      labelsVisible: 0,
       geometries: 0,
       textures: 0,
       programs: 0,
@@ -240,13 +315,20 @@ function DebugProbe({ objectCount }: { objectCount: number }) {
     });
     debug.current = dbg;
     dbg.contexts += 1;
+    dbg.set = (x, z, yawDeg) => {
+      camera.position.set(x, EYE_HEIGHT, z);
+      camera.rotation.set(0, (yawDeg * Math.PI) / 180, 0, 'YXZ');
+    };
+    dbg.pause = () => setFrameloop('never');
+    dbg.resume = () => setFrameloop('always');
+    dbg.advance = () => advance(performance.now(), true);
     const canvas = gl.domElement;
     const onLost = () => {
       dbg.contextLost += 1;
     };
     canvas.addEventListener('webglcontextlost', onLost);
     return () => canvas.removeEventListener('webglcontextlost', onLost);
-  }, [gl]);
+  }, [gl, camera, setFrameloop]);
 
   useFrame((state) => {
     const f = frames.current;
@@ -286,15 +368,44 @@ function Ground() {
   );
 }
 
+/** Applies the extra distance-scale falloff to every registered marker.
+ * One sweep a few frames apart instead of a useFrame per marker. */
+function ScaleFalloff({ targets }: { targets: React.RefObject<Map<string, THREE.Object3D>> }) {
+  const tick = useRef(0);
+  useFrame((state) => {
+    tick.current += 1;
+    if (tick.current % 6 !== 0) return;
+    const cam = state.camera.position;
+    for (const obj of targets.current.values()) {
+      const dx = cam.x - obj.position.x;
+      const dz = cam.z - obj.position.z;
+      const d = Math.hypot(dx, dz);
+      const s = d <= SCALE_FULL_WITHIN ? 1 : Math.max(SCALE_MIN, SCALE_FULL_WITHIN / d);
+      obj.scale.setScalar(s);
+    }
+  });
+  return null;
+}
+
 /** LOD genre marker: labelled glow up close, bare low-poly glow far away. */
-function GenreMarker({ marker }: { marker: MarkerData }) {
+function GenreMarker({
+  marker,
+  registerScaleTarget,
+}: {
+  marker: MarkerData;
+  registerScaleTarget: (id: string, obj: THREE.Object3D | null) => void;
+}) {
   const { genre, position, level, explored } = marker;
   const color = genreColor(genre.name);
   const radius = MARKER_RADIUS[level] ?? 0.65;
   const intensity = explored ? 0.7 : 1.6;
+  const ref = useCallback(
+    (obj: THREE.Object3D | null) => registerScaleTarget(`genre:${genre.id}`, obj),
+    [genre.id, registerScaleTarget],
+  );
   return (
-    <Detailed distances={[0, LOD_NEAR]} position={position}>
-      {/* near: core + halo + label */}
+    <Detailed ref={ref as never} distances={[0, LOD_NEAR]} position={position}>
+      {/* near: core + halo (labels live in NearLabels) */}
       <group>
         <mesh>
           <sphereGeometry args={[radius, 24, 24]} />
@@ -309,12 +420,6 @@ function GenreMarker({ marker }: { marker: MarkerData }) {
           <sphereGeometry args={[radius * 1.4, 24, 24]} />
           <meshBasicMaterial color={color} transparent opacity={0.14} depthWrite={false} />
         </mesh>
-        <SpriteLabel
-          text={genre.name.toUpperCase()}
-          color="#e6e1d3"
-          fontSize={LABEL_SIZE[level] ?? 0.5}
-          position={[0, radius + 1.9, 0]}
-        />
       </group>
       {/* far: cheap 8-segment glow */}
       <mesh>
@@ -329,9 +434,11 @@ function GenreMarker({ marker }: { marker: MarkerData }) {
 function BandArtifact({
   artifact,
   registerMesh,
+  registerScaleTarget,
 }: {
   artifact: ArtifactData;
   registerMesh: (bandId: string, mesh: THREE.Object3D | null) => void;
+  registerScaleTarget: (id: string, obj: THREE.Object3D | null) => void;
 }) {
   const { band, position } = artifact;
   const color = bandColor(band.popularity);
@@ -339,14 +446,17 @@ function BandArtifact({
     (mesh: THREE.Mesh | null) => registerMesh(band.id, mesh),
     [band.id, registerMesh],
   );
+  const lodRef = useCallback(
+    (obj: THREE.Object3D | null) => registerScaleTarget(`band:${band.id}`, obj),
+    [band.id, registerScaleTarget],
+  );
   return (
-    <Detailed distances={[0, LOD_NEAR * 0.6]} position={position}>
+    <Detailed ref={lodRef as never} distances={[0, LOD_NEAR * 0.6]} position={position}>
       <group>
         <mesh ref={ref} userData={{ bandId: band.id }}>
           <octahedronGeometry args={[0.45]} />
           <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.1} />
         </mesh>
-        <SpriteLabel text={band.name} color="#b9b2a2" fontSize={0.34} position={[0, 1.35, 0]} />
       </group>
       <mesh userData={{ bandId: band.id }}>
         <octahedronGeometry args={[0.45, 0]} />
@@ -411,9 +521,46 @@ export function World({
   const controlsRef = useRef<{ unlock: () => void } | null>(null);
   const bandMeshes = useRef(new Map<string, THREE.Object3D>());
 
+  // World-space label positions for every named object; NearLabels culls
+  // them by camera distance each sweep.
+  const labelSpecs = useMemo<LabelSpec[]>(() => {
+    const markerLabels = markers.map((marker) => {
+      const radius = MARKER_RADIUS[marker.level] ?? 0.65;
+      return {
+        id: `genre:${marker.genre.id}`,
+        text: marker.genre.name.toUpperCase(),
+        color: '#e6e1d3',
+        fontSize: LABEL_SIZE[marker.level] ?? 0.5,
+        position: [
+          marker.position[0],
+          marker.position[1] + radius + 1.9,
+          marker.position[2],
+        ] as Vec3,
+      };
+    });
+    const artifactLabels = artifacts.map((artifact) => ({
+      id: `band:${artifact.band.id}`,
+      text: artifact.band.name,
+      color: '#b9b2a2',
+      fontSize: 0.34,
+      position: [
+        artifact.position[0],
+        artifact.position[1] + 1.35,
+        artifact.position[2],
+      ] as Vec3,
+    }));
+    return [...markerLabels, ...artifactLabels];
+  }, [markers, artifacts]);
+
   const registerMesh = useCallback((bandId: string, mesh: THREE.Object3D | null) => {
     if (mesh) bandMeshes.current.set(bandId, mesh);
     else bandMeshes.current.delete(bandId);
+  }, []);
+
+  const scaleTargets = useRef(new Map<string, THREE.Object3D>());
+  const registerScaleTarget = useCallback((id: string, obj: THREE.Object3D | null) => {
+    if (obj) scaleTargets.current.set(id, obj);
+    else scaleTargets.current.delete(id);
   }, []);
 
   // Page increments unlockSignal to release the pointer (search/dossier).
@@ -424,18 +571,32 @@ export function World({
   return (
     <>
       <color attach="background" args={[FOG_COLOR]} />
-      <fog attach="fog" args={[FOG_COLOR, 12, 170]} />
+      {/* Exponential fog, not linear: markers must visibly sink into the
+          dark with distance or the field reads as a flat strip. Density
+          0.022 ≈ 20% faded at 20u, ~55% at 40u, gone past ~90u. */}
+      <fogExp2 attach="fog" args={[FOG_COLOR, 0.022]} />
       <ambientLight intensity={0.35} />
       <hemisphereLight args={['#3a4260', '#0c0e14', 0.5]} />
 
       <Ground />
 
       {markers.map((marker) => (
-        <GenreMarker key={marker.genre.id} marker={marker} />
+        <GenreMarker
+          key={marker.genre.id}
+          marker={marker}
+          registerScaleTarget={registerScaleTarget}
+        />
       ))}
       {artifacts.map((artifact) => (
-        <BandArtifact key={artifact.band.id} artifact={artifact} registerMesh={registerMesh} />
+        <BandArtifact
+          key={artifact.band.id}
+          artifact={artifact}
+          registerMesh={registerMesh}
+          registerScaleTarget={registerScaleTarget}
+        />
       ))}
+      <NearLabels specs={labelSpecs} />
+      <ScaleFalloff targets={scaleTargets} />
 
       <PointerLockControls
         ref={controlsRef as never}
