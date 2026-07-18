@@ -18,6 +18,9 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        # Second local dev port (parallel worktree/dev-server sessions).
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
         "https://genre-network.vercel.app",
     ],
     allow_methods=["GET"],
