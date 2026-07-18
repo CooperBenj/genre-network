@@ -211,6 +211,26 @@ function ExploreField() {
     }
   }, [openDossier]);
 
+  // Test hook: start a real teleport flight by genre name without going
+  // through the search UI — lets probes isolate flight behavior from
+  // search-overlay behavior.
+  useEffect(() => {
+    const w = window as unknown as { __exploreTest?: { teleport: (name: string) => boolean } };
+    w.__exploreTest = {
+      teleport: (name: string) => {
+        const genre = genres.find((g) => g.name.toLowerCase() === name.toLowerCase());
+        if (!genre || !isReachable(genre)) return false;
+        const position = positions.get(genre.id);
+        if (!position) return false;
+        setTeleportTarget(position);
+        return true;
+      },
+    };
+    return () => {
+      delete w.__exploreTest;
+    };
+  }, [genres, positions, isReachable]);
+
   // Cmd+K or "/" opens search; Escape closes search, then dossier.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
