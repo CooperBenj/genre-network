@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
+import { fetchExploredGenres, persistExploredGenre } from '@/lib/explored';
 import {
   API_BASE_URL,
   hasConfidentGenre,
@@ -216,13 +217,11 @@ export default function GraphPage() {
         let exploredIds = new Set<string>();
         let recoveredIds = new Set<string>();
         if (user) {
-          const [exploredRes, recoveredRes] = await Promise.all([
-            supabase.from('user_explored_genres').select('genre_id').eq('user_id', user.id),
+          const [exploredSet, recoveredRes] = await Promise.all([
+            fetchExploredGenres(user.id),
             supabase.from('user_recovered_bands').select('band_id').eq('user_id', user.id),
           ]);
-          if (exploredRes.data) {
-            exploredIds = new Set(exploredRes.data.map((r) => r.genre_id as string));
-          }
+          exploredIds = exploredSet;
           if (recoveredRes.error) {
             console.warn('user_recovered_bands unavailable:', recoveredRes.error.message);
           } else if (recoveredRes.data) {
@@ -259,15 +258,7 @@ export default function GraphPage() {
         setExplored((prev) => new Set(prev).add(genre.id));
         pushLedger(`UNSEALED :: ${genre.name.toUpperCase()}`);
         const userId = userIdRef.current;
-        if (userId) {
-          const supabase = createClient();
-          supabase
-            .from('user_explored_genres')
-            .insert({ user_id: userId, genre_id: genre.id })
-            .then(({ error: insertError }) => {
-              if (insertError) console.error('explore insert failed:', insertError.message);
-            });
-        }
+        if (userId) persistExploredGenre(userId, genre.id);
       }
     },
     [explored, pushLedger]
