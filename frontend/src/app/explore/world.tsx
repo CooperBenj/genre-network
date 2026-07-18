@@ -225,6 +225,18 @@ function WasdMovement({ enabled }: { enabled: boolean }) {
 // read as travel across the field, not a cut.
 const FLIGHT_SECONDS = 1.6;
 
+// In-page flight recorder on __exploreDebug. External CDP sampling starves
+// behind software-GL frames, so probes read this buffer once, after the
+// fact, instead of polling the page mid-flight. `t: -1` marks a flight
+// whose target was cleared before arrival.
+type FlightRecord = { at: number; t: number; x: number; z: number; tx: number; tz: number };
+type FlightDebug = { flightStarts?: number; flightArrivals?: number; flightTrace?: FlightRecord[] };
+const FLIGHT_TRACE_CAP = 4000;
+
+function flightDebug(): FlightDebug | undefined {
+  return (window as unknown as { __exploreDebug?: FlightDebug }).__exploreDebug;
+}
+
 /** Flies the camera to `target` over FLIGHT_SECONDS, stopping a few meters
  * short and turning to face the destination. Position and orientation are
  * smoothstep-interpolated from wherever the camera was when the flight
@@ -239,7 +251,18 @@ function Teleport({ target, onArrive }: { target: Vec3 | null; onArrive: () => v
   } | null>(null);
 
   useFrame((state, delta) => {
+    const dbg = flightDebug();
     if (!target) {
+      if (flight.current && dbg?.flightTrace && flight.current.t < 1) {
+        dbg.flightTrace.push({
+          at: performance.now(),
+          t: -1,
+          x: state.camera.position.x,
+          z: state.camera.position.z,
+          tx: flight.current.to.x,
+          tz: flight.current.to.z,
+        });
+      }
       flight.current = null;
       return;
     }
@@ -262,6 +285,10 @@ function Teleport({ target, onArrive }: { target: Vec3 | null; onArrive: () => v
         toQuat: new THREE.Quaternion().setFromRotationMatrix(look),
         t: 0,
       };
+      if (dbg) {
+        dbg.flightStarts = (dbg.flightStarts ?? 0) + 1;
+        dbg.flightTrace ??= [];
+      }
     }
     const f = flight.current;
     // Clamp delta: one multi-second software-GL frame must not snap the
@@ -270,8 +297,19 @@ function Teleport({ target, onArrive }: { target: Vec3 | null; onArrive: () => v
     const s = f.t * f.t * (3 - 2 * f.t);
     camera.position.lerpVectors(f.from, f.to, s);
     camera.quaternion.slerpQuaternions(f.fromQuat, f.toQuat, s);
+    if (dbg?.flightTrace && dbg.flightTrace.length < FLIGHT_TRACE_CAP) {
+      dbg.flightTrace.push({
+        at: performance.now(),
+        t: f.t,
+        x: camera.position.x,
+        z: camera.position.z,
+        tx: target[0],
+        tz: target[2],
+      });
+    }
     if (f.t >= 1) {
       flight.current = null;
+      if (dbg) dbg.flightArrivals = (dbg.flightArrivals ?? 0) + 1;
       onArrive();
     }
   });
@@ -317,6 +355,8 @@ type ExploreDebug = {
   contextLost: number;
   /** Test hook: teleport the camera to (x, z) facing yawDeg (0 = -Z). */
   set?: (x: number, z: number, yawDeg: number) => void;
+  /** Test hook: the live camera object, for probes that drive it directly. */
+  camObj?: THREE.Camera;
   /** Test hooks: stop/restart the frameloop so CDP screenshots don't starve
    * behind software-GL rendering, and render one frame synchronously while
    * paused (canvas.toDataURL in the same task then captures the buffer). */
@@ -355,6 +395,7 @@ function DebugProbe({ objectCount, verbose }: { objectCount: number; verbose: bo
     });
     debug.current = dbg;
     dbg.contexts += 1;
+    dbg.camObj = camera;
     dbg.set = (x, z, yawDeg) => {
       camera.position.set(x, EYE_HEIGHT, z);
       camera.rotation.set(0, (yawDeg * Math.PI) / 180, 0, 'YXZ');
@@ -658,8 +699,15 @@ export function World({
       <NearLabels specs={labelSpecs} />
       <ScaleFalloff targets={scaleTargets} />
 
+      {/* selector limits lock-grabs to clicks on the canvas itself. Without
+          it drei binds its click->lock() handler to `document`, so clicking
+          any 2D UI (a search result, a dossier button) silently captured the
+          pointer — and mid-flight that stalled the frameloop entirely under
+          headless rendering. Field clicks still enter mouse-look; overlay
+          clicks never do. */}
       <PointerLockControls
         ref={controlsRef as never}
+        selector="canvas"
         minPolarAngle={PITCH_MARGIN}
         maxPolarAngle={Math.PI - PITCH_MARGIN}
         onLock={() => onLockChange(true)}
