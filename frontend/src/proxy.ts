@@ -31,7 +31,8 @@ export async function proxy(request: NextRequest) {
   const isProtected =
     isRoot ||
     request.nextUrl.pathname.startsWith('/graph') ||
-    request.nextUrl.pathname.startsWith('/explore');
+    request.nextUrl.pathname.startsWith('/explore') ||
+    request.nextUrl.pathname.startsWith('/discover');
 
   if (!user && isProtected) {
     const url = request.nextUrl.clone();
@@ -39,10 +40,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // /explore is the primary interface; /graph stays reachable as fallback.
+  // /discover is the primary discovery mechanism; /explore remains the 3D
+  // browse experience; /graph stays reachable as a lightweight fallback.
   if (user && isRoot) {
     const url = request.nextUrl.clone();
-    url.pathname = '/explore';
+    url.pathname = '/discover';
     return NextResponse.redirect(url);
   }
 
@@ -50,5 +52,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/graph/:path*', '/explore/:path*'],
+  matcher: ['/', '/graph/:path*', '/explore/:path*', '/discover/:path*'],
 };
