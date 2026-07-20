@@ -24,11 +24,15 @@ behavior (the global flag is reporting-only, not persisted here).
 |---|---|---|---|
 | id | uuid, primary key | Generated | Generated |
 | name | text | Band name | Cross-source resolution |
-| country | text | Country of origin | MusicBrainz |
+| country | text | Country of origin, ISO-3166-1 alpha-2. Audited in `data/cleaning/normalize_region.py`: every non-null value already was a clean 2-letter code (no full-name/inconsistent values ever existed here) — the gap was coverage, not format, so the script backfills nulls from the cached MusicBrainz response rather than reformatting anything | MusicBrainz |
 | musicbrainz_id | text, unique | External ID | MusicBrainz |
 | genre_id | uuid, references genres(id), nullable | Assigned genre (may be any level of the hierarchy — deep-strata bands attach to sub/micro-genres via `data/ingestion/seed_deep_strata.py`). NULL when a placement was removed because the artist's MusicBrainz tag votes contradicted it (`data/cleaning/reclean_genres.py`) | Inference step |
 | popularity | int, nullable | Prominence proxy (MusicBrainz search score, 0-100); drives surface-to-deep artifact placement and rarity tiers in the frontend. NULL renders as the deepest tier. Upgrade path: Last.fm/Wikidata enrichment (PRD § Next Phase) | MusicBrainz, `backfill_popularity.py` |
 | genre_confidence | real, nullable | How well the artist's MusicBrainz per-tag vote counts support `genre_id` (0-1, scale in `data/cleaning/genre_confidence.py`: ≥0.9 top-2 voted tag, 0.5 display threshold, ≤0.2 contradicted). NULL = no community tag data (kept visible). The frontend hides bands below 0.5. Column added via `ALTER TABLE bands ADD COLUMN IF NOT EXISTS genre_confidence real;` | `reclean_genres.py` / seed scripts |
+| active_start_year | int, nullable | First year of activity, parsed from MusicBrainz `life-span.begin` (year component only). NULL means no cached life-span data — never 0 | `data/cleaning/derive_era.py`, from `data/cleaning/.mb_cache/` |
+| active_end_year | int, nullable | Last year of activity, from `life-span.end`. NULL means either unknown or still active — the frontend/`/discover` treat a NULL end as "ongoing" (compared against the current year), not as "ended in year 0" | `data/cleaning/derive_era.py` |
+| region | text, nullable | Coarse geography derived from `country` via a two-tier, threshold-based mapping in `data/cleaning/geography.py`: a country with ≥15 bands in our data gets its own named region (e.g. `GB` → "UK", specific enough for "UK punk"-style queries); everyone else groups into a UN M49-style sub-region bucket (e.g. "West Africa"). The threshold is mechanical (recomputed from live counts), not a per-country editorial call — see docs/DECISIONS.md. NULL when `country` is null or unrecognized (MusicBrainz placeholders `SU`/`XW` always resolve to NULL) | `data/cleaning/normalize_region.py` |
+| descriptor_tags | text[], nullable | 1-4 mood/intensity descriptors from the fixed, closed vocabulary in `data/cleaning/descriptor_vocabulary.py` (28 words spanning intensity/mood/production texture — never open-ended LLM text). The AI assigns tags per band from cached MusicBrainz folksonomy tags + genre lineage + era only, never told the band's name (so it cannot draw on outside knowledge of that specific artist); evidence + rationale for every assignment is logged to `data/cleaning/.descriptor_cache/` for audit. NULL/empty when the band has neither tags nor a genre placement to draw evidence from | `data/cleaning/enrich_descriptor_tags.py` |
 
 ## user_explored_genres
 Per-user fog-of-war state: one row per (user, genre) the user has uncovered on the
@@ -71,6 +75,47 @@ descent view. The band-level counterpart of `user_explored_genres`.
 
 Unique constraint on (user_id, band_id). **Row Level Security is enabled** with the
 same own-rows-only select/insert policies as `user_explored_genres`.
+
+## search_log
+Every `/discover` query's full decomposition — input text, the structured plan
+the planner produced, and how many results it returned — logged as a
+first-class data asset (the seed of a real recommendation-quality feedback
+loop), not a debug log.
+
+| Field | Type | Meaning | Source |
+|---|---|---|---|
+| id | uuid, primary key, default gen_random_uuid() | Generated | Generated |
+| query_text | text | The user's raw free-text query | Client, via `POST /discover` |
+| structured_plan | jsonb | The validated `QueryPlan` (genre_candidates, era_range, region, mood_descriptors, ambiguity_note) — post-validation, i.e. what was actually executed, not the model's raw output | Backend `/discover` |
+| result_count | int | Number of results returned | Backend `/discover` |
+| user_id | uuid, references auth.users(id), nullable | Signed-in querent, if any | Client session |
+| created_at | timestamptz, default now() | When the query ran | Generated |
+
+**Row Level Security is enabled with no grants.** Written only by the backend
+using the service-role key (which bypasses RLS entirely); the anon/public key
+used by the frontend cannot read or write this table at all.
+
+## discover_interactions
+Per-user click-through signal: one row per (user, result) a user actually
+followed a listen link on, tied to the query's matched dimensions — the seed
+of real personalization. The band-level counterpart of `user_recovered_bands`,
+same RLS shape.
+
+| Field | Type | Meaning | Source |
+|---|---|---|---|
+| id | uuid, primary key, default gen_random_uuid() | Generated | Generated |
+| user_id | uuid, references auth.users(id) | Clicking user | Supabase Auth session |
+| band_id | uuid, references bands(id) | Band clicked through to | Client, on listen-link click |
+| query_text | text, nullable | The query that produced this result | Client |
+| matched_genre_id | uuid, references genres(id), nullable | The band's own genre placement at click time | Client, from the `/discover` result payload |
+| matched_era_start | int, nullable | The result's era range, if any | Client |
+| matched_era_end | int, nullable | The result's era range, if any | Client |
+| matched_region | text, nullable | The result's region, if any | Client |
+| matched_descriptors | text[], nullable | The result's descriptor tags at click time | Client |
+| clicked_at | timestamptz, default now() | When the click happened | Generated |
+
+**Row Level Security is enabled**, with the same own-rows-only select/insert
+policies as `user_explored_genres` / `user_recovered_bands`.
 
 ## band_genre (planned, not yet implemented)
 | Field | Meaning | Source |

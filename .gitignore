@@ -29,3 +29,6 @@ npm-debug.log*
 
 # Local MusicBrainz response cache (data/cleaning/reclean_genres.py)
 data/cleaning/.mb_cache/
+
+# Local descriptor-tag generation cache + audit log (data/cleaning/enrich_descriptor_tags.py)
+data/cleaning/.descriptor_cache/
