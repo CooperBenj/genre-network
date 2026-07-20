@@ -34,7 +34,7 @@ export const TIER_STYLE: Record<Tier, string> = {
   LOST: 'text-cold border-cold/50',
 };
 
-const LINK_SERVICES: { key: string; label: string; search: (q: string) => string }[] = [
+export const LINK_SERVICES: { key: string; label: string; search: (q: string) => string }[] = [
   { key: 'spotify', label: 'SPOTIFY', search: (q) => `https://open.spotify.com/search/${q}` },
   { key: 'apple_music', label: 'APPLE', search: (q) => `https://music.apple.com/us/search?term=${q}` },
   { key: 'youtube', label: 'YOUTUBE', search: (q) => `https://www.youtube.com/results?search_query=${q}` },
