@@ -19,7 +19,7 @@ import {
   type DiscoverResponse,
   type DiscoverResult,
 } from '@/lib/discover';
-import { LINK_SERVICES } from '@/components/band-dossier';
+import { BandDossierPanel, LINK_SERVICES, type Dossier } from '@/components/band-dossier';
 
 const BROWSE_LIMIT = 40;
 
@@ -58,10 +58,12 @@ function ResultCard({
   result,
   queryText,
   userId,
+  onOpenDossier,
 }: {
   result: DiscoverResult;
   queryText: string;
   userId: string | null;
+  onOpenDossier: (name: string, musicbrainzId: string) => void;
 }) {
   const era = formatEra(result.era);
   const query = encodeURIComponent(result.name);
@@ -81,9 +83,13 @@ function ResultCard({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <h3 className="truncate font-display text-lg uppercase tracking-wide text-bone/90">
+          <button
+            type="button"
+            onClick={() => onOpenDossier(result.name, result.musicbrainz_id)}
+            className="truncate text-left font-display text-lg uppercase tracking-wide text-bone/90 hover:text-brass"
+          >
             {result.name}
-          </h3>
+          </button>
           {result.score > 0 && (
             <span className="shrink-0 font-mono text-[10px] text-bone/30">{result.score}</span>
           )}
@@ -139,6 +145,11 @@ export default function DiscoverPage() {
   const [response, setResponse] = useState<DiscoverResponse | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [browseGenre, setBrowseGenre] = useState<Genre | null>(null);
+  const [dossier, setDossier] = useState<{
+    name: string;
+    musicbrainzId: string;
+    data: Dossier | 'loading' | 'error';
+  } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -281,6 +292,37 @@ export default function DiscoverPage() {
     router.push('/login');
   }, [router]);
 
+  const openDossier = useCallback((name: string, musicbrainzId: string) => {
+    setDossier({ name, musicbrainzId, data: 'loading' });
+    fetch(`${API_BASE_URL}/bands/${musicbrainzId}/dossier`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))))
+      .then((data: Dossier) => {
+        setDossier((current) =>
+          current && current.musicbrainzId === musicbrainzId ? { name, musicbrainzId, data } : current
+        );
+      })
+      .catch(() => {
+        setDossier((current) =>
+          current && current.musicbrainzId === musicbrainzId
+            ? { name, musicbrainzId, data: 'error' }
+            : current
+        );
+      });
+  }, []);
+
+  const openDossierByMbid = useCallback(
+    (mbid: string) => {
+      const band = bands.find((b) => b.musicbrainz_id === mbid);
+      openDossier(band?.name ?? 'Unknown', mbid);
+    },
+    [bands, openDossier]
+  );
+
+  const dossierTrivia = useMemo(
+    () => bands.find((b) => b.musicbrainz_id === dossier?.musicbrainzId)?.trivia,
+    [bands, dossier]
+  );
+
   const displayResults = browseGenre ? browseResults : response?.results ?? null;
   const plan = response?.plan ?? null;
 
@@ -420,11 +462,24 @@ export default function DiscoverPage() {
                 result={result}
                 queryText={response?.query ?? `browse:${browseGenre?.name ?? ''}`}
                 userId={userId}
+                onOpenDossier={openDossier}
               />
             ))}
           </div>
         )}
       </main>
+
+      {dossier && (
+        <BandDossierPanel
+          bandName={dossier.name}
+          meta={null}
+          data={dossier.data}
+          trivia={dossierTrivia}
+          musicbrainzId={dossier.musicbrainzId}
+          onClose={() => setDossier(null)}
+          onSelectSimilar={openDossierByMbid}
+        />
+      )}
 
       <div className="archive-grain z-40" />
       <div className="archive-vignette z-40" />

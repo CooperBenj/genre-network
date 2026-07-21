@@ -1,11 +1,40 @@
 'use client';
 
 // Band dossier panel, shared by the /graph archive view and /discover:
-// identity, lifespan, streaming links, and the by-type discography.
+// identity, lifespan, lineup, sourced trivia, streaming links, the by-type
+// discography, and related artists computed from our own catalog data.
+
+import { useEffect, useState } from 'react';
+import { API_BASE_URL } from '@/lib/catalog';
 
 export type Tier = 'SURFACE CUT' | 'DEEP CUT' | 'BURIED' | 'LOST';
 
 export type ReleaseCategory = 'album' | 'ep' | 'single' | 'live' | 'compilation' | 'other';
+
+export type LineupMember = {
+  name: string;
+  musicbrainz_id: string | null;
+  roles: string[];
+  begin: string | null;
+  end: string | null;
+  current: boolean;
+};
+
+export type Trivia = {
+  wikidata_qid?: string;
+  founded_year?: number;
+  founded_place?: string;
+  awards?: string[];
+} | null;
+
+export type SimilarArtist = {
+  band_id: string;
+  name: string;
+  musicbrainz_id: string;
+  genre_path: string[];
+  score: number;
+  match_explanation: string;
+};
 
 export type Dossier = {
   name: string;
@@ -15,6 +44,7 @@ export type Dossier = {
   ended: boolean;
   area: string | null;
   begin_area: string | null;
+  lineup: LineupMember[];
   release_groups: {
     title: string;
     year: string | null;
@@ -66,15 +96,43 @@ export function BandDossierPanel({
   bandName,
   meta,
   data,
+  trivia,
+  musicbrainzId,
   onClose,
+  onSelectSimilar,
 }: {
   bandName: string;
   meta: DossierMeta | null;
   data: Dossier | 'loading' | 'error';
+  trivia?: Trivia;
+  musicbrainzId?: string;
   onClose: () => void;
+  onSelectSimilar?: (musicbrainzId: string) => void;
 }) {
   const query = encodeURIComponent(bandName);
   const links = typeof data === 'object' ? data.links : {};
+
+  const [similar, setSimilar] = useState<SimilarArtist[] | 'loading' | 'error'>('loading');
+
+  useEffect(() => {
+    if (!musicbrainzId) return;
+    let cancelled = false;
+    fetch(`${API_BASE_URL}/bands/${musicbrainzId}/similar`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))))
+      .then((body: { results: SimilarArtist[] }) => {
+        if (!cancelled) setSimilar(body.results);
+      })
+      .catch(() => {
+        if (!cancelled) setSimilar('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Re-fetches whenever the panel switches to a different artist; the
+    // previous artist's results linger on screen until this resolves
+    // rather than flashing back to a loading state (setState synchronously
+    // at the top of an effect is a lint error — react-hooks/set-state-in-effect).
+  }, [musicbrainzId]);
 
   return (
     <aside className="drawer-in fixed bottom-0 right-0 top-0 z-40 w-full max-w-md overflow-y-auto border-l border-steel bg-void/97 p-6 backdrop-blur">
@@ -134,6 +192,24 @@ export function BandDossierPanel({
             )}
           </dl>
 
+          {trivia && (trivia.founded_year || trivia.founded_place || trivia.awards?.length) && (
+            <div className="mb-6 border-b border-steel pb-4">
+              <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">
+                SOURCED FACTS — WIKIDATA
+              </p>
+              <ul className="space-y-1 font-mono text-xs text-bone/70">
+                {(trivia.founded_year || trivia.founded_place) && (
+                  <li>
+                    Founded
+                    {trivia.founded_year ? ` ${trivia.founded_year}` : ''}
+                    {trivia.founded_place ? ` in ${trivia.founded_place}` : ''}.
+                  </li>
+                )}
+                {trivia.awards?.map((award) => <li key={award}>{award}</li>)}
+              </ul>
+            </div>
+          )}
+
           <div className="mb-6">
             <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">LISTEN</p>
             <div className="flex flex-wrap gap-2">
@@ -166,6 +242,34 @@ export function BandDossierPanel({
             </div>
           </div>
 
+          {data.lineup.length > 0 && (
+            <div className="mb-6">
+              <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">
+                LINEUP · {data.lineup.filter((m) => m.current).length} CURRENT
+              </p>
+              <ul className="space-y-1.5 font-mono text-xs">
+                {data.lineup.map((member) => (
+                  <li
+                    key={`${member.name}-${member.begin}`}
+                    className={`flex flex-wrap items-baseline gap-x-2 ${
+                      member.current ? 'text-bone/85' : 'text-bone/40'
+                    }`}
+                  >
+                    <span>{member.name}</span>
+                    {member.roles.length > 0 && (
+                      <span className="text-[10px] text-bone/35">
+                        {member.roles.join(', ')}
+                      </span>
+                    )}
+                    <span className="text-[10px] text-bone/30">
+                      {member.begin ?? '?'}–{member.current ? 'present' : member.end ?? '?'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div>
             <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">
               DISCOGRAPHY
@@ -190,6 +294,44 @@ export function BandDossierPanel({
             )}
           </div>
         </>
+      )}
+
+      {musicbrainzId && (
+        <div className="mt-6 border-t border-steel pt-4">
+          <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">
+            SIMILAR ARTISTS
+          </p>
+          {similar === 'loading' && (
+            <p className="cursor-blink font-mono text-xs text-bone/40">COMPUTING</p>
+          )}
+          {similar === 'error' && (
+            <p className="font-mono text-xs text-bone/30">unavailable right now.</p>
+          )}
+          {Array.isArray(similar) && similar.length === 0 && (
+            <p className="font-mono text-xs text-bone/30">nothing close enough in the catalog.</p>
+          )}
+          {Array.isArray(similar) && similar.length > 0 && (
+            <ul className="space-y-1.5">
+              {similar.map((artist) => (
+                <li key={artist.band_id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectSimilar?.(artist.musicbrainz_id)}
+                    disabled={!onSelectSimilar}
+                    className="w-full text-left font-mono text-xs text-bone/70 hover:text-brass disabled:cursor-default disabled:hover:text-bone/70"
+                  >
+                    <span className="text-bone/90">{artist.name}</span>
+                    {artist.genre_path.length > 0 && (
+                      <span className="ml-2 text-[10px] text-bone/35">
+                        {artist.genre_path.join(' / ')}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </aside>
   );

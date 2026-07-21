@@ -392,6 +392,14 @@ export default function GraphPage() {
       });
   }, []);
 
+  const openDossierByMbid = useCallback(
+    (mbid: string) => {
+      const band = bands.find((b) => b.musicbrainz_id === mbid);
+      if (band) openDossier(band);
+    },
+    [bands, openDossier]
+  );
+
   const handleSignOut = useCallback(async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -661,7 +669,10 @@ export default function GraphPage() {
         bandName={band.name}
         meta={meta ? { serial: meta.serial, tier: meta.tier, depth: meta.depth } : null}
         data={data}
+        trivia={band.trivia}
+        musicbrainzId={band.musicbrainz_id}
         onClose={() => setDossier(null)}
+        onSelectSimilar={openDossierByMbid}
       />
     );
   }

@@ -23,6 +23,24 @@ MB_ARTIST_RESPONSE = {
             "type": "official homepage",
             "url": {"resource": "https://testartist.example"},
         },
+        {
+            "type": "member of band",
+            "target-type": "artist",
+            "artist": {"name": "Current Member", "id": "member-1"},
+            "attributes": ["guitar", "lead vocals"],
+            "begin": "1991-04-01",
+            "end": None,
+            "ended": False,
+        },
+        {
+            "type": "member of band",
+            "target-type": "artist",
+            "artist": {"name": "Former Member", "id": "member-2"},
+            "attributes": ["original", "bass guitar"],
+            "begin": "1991-04-01",
+            "end": "1997",
+            "ended": True,
+        },
     ],
 }
 
@@ -117,6 +135,20 @@ def test_dossier_parses_musicbrainz(monkeypatch):
     assert body["links"]["homepage"] == "https://testartist.example"
 
 
+def test_dossier_lineup_current_members_first(monkeypatch):
+    main._dossier_cache.clear()
+    monkeypatch.setattr(main.requests, "get", fake_mb_get)
+
+    body = client.get(f"/bands/{MBID}/dossier").json()
+
+    assert [m["name"] for m in body["lineup"]] == ["Current Member", "Former Member"]
+    current, former = body["lineup"]
+    assert current["current"] is True
+    assert current["roles"] == ["guitar", "lead vocals"]
+    assert former["current"] is False
+    assert former["end"] == "1997"
+
+
 def test_dossier_release_counts_by_type(monkeypatch):
     """Live albums and compilations must not count as studio albums."""
     main._dossier_cache.clear()
@@ -179,3 +211,34 @@ def test_dossier_is_cached(monkeypatch):
 def test_dossier_rejects_bad_id():
     response = client.get("/bands/not-a-uuid/dossier")
     assert response.status_code == 400
+
+
+def test_dossier_fails_fast_when_mb_queue_is_busy(monkeypatch):
+    """A request that can't get a turn in the MusicBrainz queue within
+    MB_LOCK_TIMEOUT_SECONDS must fail fast with a 503, not hang — this is
+    the fix for a real reproduced bug: a burst of concurrent cover-art
+    lookups starved a dossier request for 45+ seconds (see docs/DECISIONS.md)."""
+    main._dossier_cache.clear()
+    monkeypatch.setattr(main, "MB_LOCK_TIMEOUT_SECONDS", 0.05)
+    main._mb_lock.acquire()  # simulate another request already holding the queue
+    try:
+        response = client.get(f"/bands/{MBID}/dossier")
+    finally:
+        main._mb_lock.release()
+    assert response.status_code == 503
+
+
+def test_cover_degrades_quietly_and_uncached_when_mb_queue_is_busy(monkeypatch):
+    """Same busy condition, but for /cover: since art is decorative, the
+    response should be a clean {"cover_url": null}, not an error — and must
+    NOT be cached (a transient busy state is not "no art exists")."""
+    main._cover_cache.clear()
+    monkeypatch.setattr(main, "MB_LOCK_TIMEOUT_SECONDS", 0.05)
+    main._mb_lock.acquire()
+    try:
+        response = client.get(f"/bands/{MBID}/cover")
+    finally:
+        main._mb_lock.release()
+    assert response.status_code == 200
+    assert response.json() == {"cover_url": None}
+    assert MBID not in main._cover_cache
