@@ -21,11 +21,13 @@ import {
 } from '@/lib/catalog';
 import {
   runDiscoverQuery,
+  runLyricSearch,
   logDiscoverInteraction,
   fetchCoverUrl,
   fetchRomanizedName,
   type DiscoverResponse,
   type DiscoverResult,
+  type LyricSearchResponse,
 } from '@/lib/discover';
 import { BandDossierPanel, LINK_SERVICES, type Dossier } from '@/components/band-dossier';
 
@@ -182,6 +184,8 @@ export default function DiscoverPage() {
   // Display-only toggle (docs/DECISIONS.md) — never a database filter, and
   // always defaults to showing every script.
   const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
+  const [searchMode, setSearchMode] = useState<'description' | 'lyric'>('description');
+  const [lyricResponse, setLyricResponse] = useState<LyricSearchResponse | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -291,6 +295,7 @@ export default function DiscoverPage() {
       setBrowseGenre(null);
       setSearching(true);
       setSearchError(null);
+      setLyricResponse(null);
       try {
         const result = await runDiscoverQuery(q, userId);
         setResponse(result);
@@ -304,16 +309,42 @@ export default function DiscoverPage() {
     [userId]
   );
 
+  const runLyricSearchHandler = useCallback(
+    async (raw: string) => {
+      const q = raw.trim();
+      if (!q) return;
+      setBrowseGenre(null);
+      setSearching(true);
+      setSearchError(null);
+      setResponse(null);
+      try {
+        const result = await runLyricSearch(q, userId);
+        setLyricResponse(result);
+      } catch (err) {
+        setSearchError((err as Error).message);
+        setLyricResponse(null);
+      } finally {
+        setSearching(false);
+      }
+    },
+    [userId]
+  );
+
   const handleSubmit = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      runSearch(query);
+      if (searchMode === 'lyric') {
+        runLyricSearchHandler(query);
+      } else {
+        runSearch(query);
+      }
     },
-    [query, runSearch]
+    [query, searchMode, runSearch, runLyricSearchHandler]
   );
 
   const handleBrowse = useCallback((genre: Genre) => {
     setResponse(null);
+    setLyricResponse(null);
     setSearchError(null);
     setQuery('');
     setBrowseGenre((current) => (current?.id === genre.id ? null : genre));
@@ -356,12 +387,24 @@ export default function DiscoverPage() {
     [bands, dossier]
   );
 
-  const allResults = browseGenre ? browseResults : response?.results ?? null;
+  const allResults = useMemo(
+    () =>
+      browseGenre
+        ? browseResults
+        : searchMode === 'lyric'
+          ? lyricResponse
+            ? lyricResponse.catalog_match
+              ? [lyricResponse.catalog_match]
+              : []
+            : null
+          : (response?.results ?? null),
+    [browseGenre, browseResults, searchMode, lyricResponse, response]
+  );
   const displayResults = useMemo(
     () => allResults?.filter((r) => passesScriptFilter(r.name_script, scriptFilter)) ?? null,
     [allResults, scriptFilter]
   );
-  const plan = response?.plan ?? null;
+  const plan = searchMode === 'description' ? (response?.plan ?? null) : null;
 
   if (catalogError) {
     return (
@@ -407,13 +450,42 @@ export default function DiscoverPage() {
           Describe what you want to hear.
         </h1>
 
+        <div className="mb-3 flex gap-1 font-mono text-[10px] tracking-widest">
+          <button
+            type="button"
+            onClick={() => setSearchMode('description')}
+            className={`border px-2.5 py-1 uppercase ${
+              searchMode === 'description'
+                ? 'border-brass-dim text-brass'
+                : 'border-steel text-bone/40 hover:text-bone'
+            }`}
+          >
+            Search by description
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchMode('lyric')}
+            className={`border px-2.5 py-1 uppercase ${
+              searchMode === 'lyric'
+                ? 'border-brass-dim text-brass'
+                : 'border-steel text-bone/40 hover:text-bone'
+            }`}
+          >
+            Search by lyric
+          </button>
+        </div>
+
         <form onSubmit={handleSubmit} className="mb-3">
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="e.g. gritty early 80s UK punk, or mellow jazz from the 1950s…"
+            placeholder={
+              searchMode === 'lyric'
+                ? 'paste a line of lyrics, e.g. "is this the real life"…'
+                : 'e.g. gritty early 80s UK punk, or mellow jazz from the 1950s…'
+            }
             className="w-full border border-steel bg-slab px-4 py-3 font-mono text-sm text-bone placeholder-bone/25 outline-none focus:border-brass-dim"
           />
         </form>
@@ -464,6 +536,18 @@ export default function DiscoverPage() {
             {plan.ambiguity_note && (
               <span className="w-full text-cold/80">note: {plan.ambiguity_note}</span>
             )}
+          </div>
+        )}
+
+        {searchMode === 'lyric' && lyricResponse && !searching && (
+          <div className="mb-6 font-mono text-xs">
+            {lyricResponse.matched_song && (
+              <p className="text-bone/50">
+                identified: &ldquo;{lyricResponse.matched_song.title}&rdquo; by{' '}
+                {lyricResponse.matched_song.artist_name}
+              </p>
+            )}
+            {lyricResponse.message && <p className="mt-1 text-cold/80">{lyricResponse.message}</p>}
           </div>
         )}
 
@@ -521,7 +605,10 @@ export default function DiscoverPage() {
               <ResultCard
                 key={result.band_id}
                 result={result}
-                queryText={response?.query ?? `browse:${browseGenre?.name ?? ''}`}
+                queryText={
+                  response?.query ??
+                  (lyricResponse ? `[lyric] ${lyricResponse.query}` : `browse:${browseGenre?.name ?? ''}`)
+                }
                 userId={userId}
                 onOpenDossier={openDossier}
               />

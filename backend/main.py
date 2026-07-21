@@ -892,3 +892,133 @@ def band_similar(mbid: str):
             }
         )
     return {"results": results}
+
+
+# --- /discover/lyrics: identify a song/artist from a lyric fragment -------
+#
+# Genius's Terms of Service prohibit scraping (confirmed via web search
+# before writing this — see docs/DECISIONS.md), and their official API
+# never returns lyric text regardless — it's metadata-only by design, since
+# lyrics are licensed content Genius monetizes via ad-supported page views.
+# That's fine here: this endpoint only ever needs to know *which song and
+# artist* a fragment belongs to, then hands off to this project's own
+# catalog data. No lyric text is ever fetched, stored, or displayed.
+
+GENIUS_API_BASE = "https://api.genius.com"
+GENIUS_TIMEOUT_SECONDS = 10.0
+
+
+class LyricSearchRequest(BaseModel):
+    lyric_fragment: str
+    user_id: str | None = None
+
+
+def _genius_search(fragment: str, token: str) -> dict | None:
+    """The top Genius search hit for a lyric fragment (title + primary
+    artist only), or None if nothing matched."""
+    response = requests.get(
+        f"{GENIUS_API_BASE}/search",
+        params={"q": fragment},
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=GENIUS_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    hits = response.json().get("response", {}).get("hits", [])
+    return hits[0]["result"] if hits else None
+
+
+def _match_band_by_name(name: str, bands: list[dict]) -> dict | None:
+    """Exact match on normalized artist name — the best available link,
+    since Genius's API exposes no MusicBrainz ID or other identifier this
+    project already has (a disclosed precision limitation, docs/DECISIONS.md)."""
+    target = normalize_name(name)
+    for band in bands:
+        if normalize_name(band["name"]) == target:
+            return band
+    return None
+
+
+@app.post("/discover/lyrics")
+def discover_lyrics(request: LyricSearchRequest):
+    fragment = request.lyric_fragment.strip()
+    if not fragment:
+        raise HTTPException(status_code=400, detail="lyric_fragment must not be empty")
+
+    token = os.environ.get("GENIUS_ACCESS_TOKEN")
+    if not token:
+        raise HTTPException(
+            status_code=503,
+            detail="lyric search is not configured — GENIUS_ACCESS_TOKEN is missing",
+        )
+
+    try:
+        hit = _genius_search(fragment, token)
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Genius unavailable: {exc}") from exc
+
+    if hit is None:
+        return {
+            "query": fragment,
+            "matched_song": None,
+            "catalog_match": None,
+            "message": "No song found for that lyric fragment.",
+        }
+
+    song_title = hit.get("title")
+    artist_name = (hit.get("primary_artist") or {}).get("name")
+    matched_song = {"title": song_title, "artist_name": artist_name}
+
+    supabase = get_supabase()
+    genres, bands = _get_catalog(supabase)
+    tree = GenreTree(genres)
+    band = _match_band_by_name(artist_name, bands) if artist_name else None
+
+    catalog_match = None
+    message = None
+    if band is None:
+        message = (
+            f'Found the song ("{song_title}" by {artist_name}), but this artist '
+            "isn't in our catalog yet."
+            if artist_name
+            else "Found a possible match, but couldn't identify the artist."
+        )
+    else:
+        genre_path = _genre_path_names(tree, band.get("genre_id"))
+        start, end = band.get("active_start_year"), band.get("active_end_year")
+        catalog_match = {
+            "band_id": band["id"],
+            "name": band["name"],
+            "musicbrainz_id": band["musicbrainz_id"],
+            "country": band.get("country"),
+            "genre_id": band.get("genre_id"),
+            "genre_path": genre_path,
+            "era": {"start": start, "end": end} if (start or end) else None,
+            "region": band.get("region"),
+            "name_script": band.get("name_script"),
+            "descriptor_tags": band.get("descriptor_tags") or [],
+            "trivia": band.get("trivia"),
+            "popularity": band.get("popularity"),
+            "score": 100.0,
+            "match_explanation": f'Identified from the lyric "{fragment}" — matched to '
+            f'"{song_title}" by {band["name"]}.',
+        }
+
+    if _has_table(supabase, "search_log"):
+        try:
+            supabase.table("search_log").insert(
+                {
+                    "query_text": f"[lyric] {fragment}",
+                    "structured_plan": {"matched_song": matched_song},
+                    "result_count": 1 if catalog_match else 0,
+                    "user_id": request.user_id,
+                }
+            ).execute()
+        except Exception as exc:  # noqa: BLE001 - logging must never break the response
+            print(f"search_log insert failed: {exc}")
+
+    return {
+        "query": fragment,
+        "matched_song": matched_song,
+        "catalog_match": catalog_match,
+        "message": message,
+    }
