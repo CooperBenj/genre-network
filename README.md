@@ -1,21 +1,27 @@
 # Genre Network
 
-An explorable, zoomable map of music taste, built as a node network of genres, subgenres, and bands.
+A niche, deep, information-rich catalog and discovery engine for hardcore
+music fans. Natural-language search (`/discover`) decomposes a free-text
+query into a structured, auditable plan run against real relational genre/
+band data — never an opaque LLM guess — with a card-based archive view
+(`/graph`) as a secondary browse option. Complements Spotify/Apple Music
+rather than competing with them: this product helps you find what to listen
+to and explains why it matched; it sends you elsewhere to actually listen.
 
 ## Documentation
-- [PRD.md](./PRD.md) — what this product does, for whom, and how success is measured
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — system design, stack, and tradeoffs
-- [DECISIONS.md](./DECISIONS.md) — architecture decision log
-- [ROADMAP.md](./ROADMAP.md) — phased build plan and current status
-- [DATA_DICTIONARY.md](./DATA_DICTIONARY.md) — schema and field definitions across data sources
-- [API.md](./API.md) — API surface
-- [CONTRIBUTING.md](./CONTRIBUTING.md) — local setup and development workflow
+- [docs/PRD.md](./docs/PRD.md) — what this product does, for whom, and how success is measured
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — system design, stack, and tradeoffs
+- [docs/DECISIONS.md](./docs/DECISIONS.md) — architecture decision log
+- [docs/ROADMAP.md](./docs/ROADMAP.md) — phased build plan and current status
+- [docs/DATA_DICTIONARY.md](./docs/DATA_DICTIONARY.md) — schema and field definitions across data sources
+- [docs/API.md](./docs/API.md) — API surface
+- [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md) — local setup and development workflow
 
 ## Structure
-- `frontend/` — Next.js app
+- `frontend/` — Next.js app (`/discover` primary, `/graph` secondary browse)
 - `backend/` — FastAPI service
-- `data/` — ingestion, cleaning, embeddings, analytics
+- `data/` — ingestion, cleaning, and versioned SQL migrations
 - `docs/` — this documentation set
 
 ## Status
-Phase 2.5 — performance checkpoint. See ROADMAP.md.
+Phase 3 done, Phase 4 (AI layer) in progress — see docs/ROADMAP.md.

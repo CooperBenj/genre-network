@@ -38,6 +38,7 @@ export type SchemaStatus = {
   region_ready: boolean;
   descriptor_ready: boolean;
   name_script_ready: boolean;
+  trivia_ready: boolean;
 };
 
 export type DiscoverResponse = {

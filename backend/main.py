@@ -740,6 +740,7 @@ def discover(request: DiscoverRequest):
     region_ready = _has_column(supabase, "bands", "region")
     descriptor_ready = _has_column(supabase, "bands", "descriptor_tags")
     name_script_ready = _has_column(supabase, "bands", "name_script")
+    trivia_ready = _has_column(supabase, "bands", "trivia")
     region_names = sorted({b["region"] for b in bands if b.get("region")}) if region_ready else []
     genre_names = [g["name"] for g in genres]
 
@@ -781,6 +782,7 @@ def discover(request: DiscoverRequest):
             "region_ready": region_ready,
             "descriptor_ready": descriptor_ready,
             "name_script_ready": name_script_ready,
+            "trivia_ready": trivia_ready,
         },
     }
 

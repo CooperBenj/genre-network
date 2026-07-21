@@ -1,34 +1,90 @@
 # Architecture: Genre Network
 
-## Stack
-- Backend: Python, FastAPI
-- Database: PostgreSQL with pgvector; graph relationships via adjacency tables
-- Cache: Redis (introduced Phase 1-2)
-- Frontend: Next.js, React, Tailwind CSS
-- Graph visualization: react-force-graph
-- Auth / DB hosting: Supabase
+## Stack (as actually built — see DECISIONS.md for why several originally-planned
+pieces below were deferred or dropped)
+- Backend: Python, FastAPI, a single `backend/main.py` (no framework beyond FastAPI/Starlette)
+- Database: PostgreSQL via Supabase; genre/band relationships are adjacency tables (`genres.parent_genre_id`, `bands.genre_id`), not a graph database or pgvector — see DECISIONS.md's "Postgres-modeled graph, not Neo4j"
+- Frontend: Next.js 16 (App Router), React 19, Tailwind CSS 4
+- Auth / DB hosting: Supabase (Postgres + GoTrue auth + PostgREST, Row Level Security on all user-owned tables)
 - Frontend hosting: Vercel. Backend hosting: Render (https://genre-network-backend.onrender.com)
-- Linting: ESLint + Prettier (frontend), Ruff + Black (backend), enforced in CI
-- Containerization: deferred until Redis is introduced
+- Linting: ESLint (frontend), Ruff + Black (backend), enforced in CI
+- No Redis, no containerization, no custom graph database — deliberately deferred; revisit only if a specific need materializes (see DECISIONS.md)
 
-## Data sources
-MusicBrainz, Cover Art Archive, Last.fm, Discogs, Spotify Web API (metadata only), Reddit API, YouTube Data API/oEmbed (link-outs only).
+## Interfaces
+- **`/discover` (primary, July 2026).** Natural-language music search — the
+  front door. A free-text query decomposes into a structured, validated plan
+  (genre/era/region/mood) via Claude, executed as a real scored query against
+  relational data. Also hosts lyric-based search (`POST /discover/lyrics`,
+  via the official Genius API) as an alternate search mode. See DECISIONS.md
+  for the full query-planner architecture and its "LLM decomposes, code
+  executes" core principle.
+- **`/graph` (secondary).** The original card-based descent UI — fog-of-war
+  exploration, per-user persistence, jump-to search. Fully functional, no
+  further feature investment.
+- **`/explore`** — a 3D first-person spatial field — was built, made
+  primary for one release, then **removed entirely** in July 2026 after
+  direct user testing showed the interaction model didn't serve this
+  product's real users. See DECISIONS.md for the full reasoning; it is not
+  in the codebase, not behind a flag, fully deleted (recoverable via git
+  history if ever needed).
+- Both `/discover` and `/graph` share the same band dossier component
+  (`frontend/src/components/band-dossier.tsx`) and backend proxy endpoints
+  (`/bands/{mbid}/dossier`, `/cover`, `/romanization`, `/similar`) — one
+  code path, not forked per interface.
 
-## AI layer
-- Genre/entity resolution via Claude API across inconsistent source tags
-- Popularity detection via growth-velocity statistics, not a trained model
-- News summarization via Claude, linked to originals
-- Similarity via embeddings + pgvector
-- MCP server exposing the project database as queryable tools
+## Data sources (as actually integrated — not aspirational)
+- **MusicBrainz** — primary source for bands, genres tags, life-span/era,
+  lineup (member relations), release/discography data, and name-romanization
+  aliases. Proxied live through the backend (cached, 1 req/sec, see
+  DECISIONS.md's concurrency-audit entry for the rate-limit/timeout design).
+- **Cover Art Archive** — album artwork, keyed off MusicBrainz release-group
+  IDs (`GET /bands/{mbid}/cover`).
+- **Wikidata** — sourced trivia (founding year/place, notable awards),
+  matched by MusicBrainz artist ID (`P434`, exact) via SPARQL — never
+  LLM-generated (`data/cleaning/enrich_band_trivia.py`).
+- **Genius** (official API only — scraping is against their Terms of
+  Service, confirmed before integrating) — song/artist identification from
+  a lyric fragment for `/discover/lyrics`. Never returns or stores lyric
+  text; Genius's API doesn't provide it regardless.
+- **Not integrated, despite being listed in earlier drafts of this doc:**
+  Last.fm, Discogs, Spotify, Reddit, YouTube. These were aspirational
+  Phase-4+ ideas, not implemented — removed from this list rather than
+  left as a misleading claim.
+
+## AI layer (as actually built)
+- **Claude as query planner, never oracle** — `/discover`'s entire AI
+  surface. Claude only decomposes free text into a structured plan
+  constrained to real, live database vocabulary; every proposed value is
+  re-validated against that vocabulary in code before it can affect a
+  query, and every result traces to specific matched columns, not further
+  LLM output. See docs/DECISIONS.md for the full architecture.
+- **Claude-assisted genre taxonomy generation** (`data/ingestion/seed_genre_tree.py`)
+  and **closed-vocabulary descriptor-tag classification**
+  (`data/cleaning/enrich_descriptor_tags.py`, band's name withheld from the
+  model so it can't rely on outside knowledge of a specific artist) — both
+  one-time/re-runnable enrichment passes, not live-serving.
+- **Not built:** a trained popularity/recommendation model (deliberately —
+  popularity uses a growth-velocity statistical proxy, not ML, per
+  DECISIONS.md), news summarization, an MCP server. These remain Phase 4+
+  ideas; do not assume they exist.
 
 ## Repo structure
 ```
 genre-network/
-├── frontend/
-├── backend/
-├── data/           (ingestion/ cleaning/ embeddings/ analytics/)
+├── frontend/       Next.js app — /discover, /graph, /login, /auth/callback
+├── frontend-overlay/  separate, minimal, unrelated tracked skeleton (see CLAUDE.md)
+├── backend/        FastAPI app (single main.py) + pytest suite
+├── data/
+│   ├── ingestion/  per-source pull scripts (MusicBrainz, seed data)
+│   ├── cleaning/   entity resolution, genre reconciliation, enrichment
+│   │               (descriptor tags, trivia, name_script), all
+│   │               report-before-apply, idempotent, resumable-cache pattern
+│   └── migrations/ versioned SQL files — supabase-py/PostgREST has no DDL
+│                    support, so each one is a manual paste into the
+│                    Supabase SQL editor; scripts detect and refuse cleanly
+│                    if the migration they depend on hasn't landed yet
 ├── docs/
-└── .github/workflows/
+└── .github/workflows/   CI: frontend (lint+build), backend (ruff+black+pytest)
 ```
 
 ## Git strategy
