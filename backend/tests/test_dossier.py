@@ -242,3 +242,18 @@ def test_cover_degrades_quietly_and_uncached_when_mb_queue_is_busy(monkeypatch):
     assert response.status_code == 200
     assert response.json() == {"cover_url": None}
     assert MBID not in main._cover_cache
+
+
+def test_romanization_degrades_quietly_and_uncached_when_mb_queue_is_busy(monkeypatch):
+    """Same busy condition, but for /romanization — also decorative, same
+    quiet-degrade contract as /cover."""
+    main._romanization_cache.clear()
+    monkeypatch.setattr(main, "MB_LOCK_TIMEOUT_SECONDS", 0.05)
+    main._mb_lock.acquire()
+    try:
+        response = client.get(f"/bands/{MBID}/romanization")
+    finally:
+        main._mb_lock.release()
+    assert response.status_code == 200
+    assert response.json() == {"romanized_name": None}
+    assert MBID not in main._romanization_cache
