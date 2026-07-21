@@ -1,8 +1,7 @@
-// Per-user fog-of-war state (user_explored_genres), shared by /graph and
-// /explore so both views read and write exploration progress identically.
-// RLS on the table scopes rows to auth.uid(); the user_id filter/insert here
-// must match the signed-in user or the query returns nothing / the insert
-// is rejected.
+// Per-user fog-of-war state (user_explored_genres) for /graph's exploration
+// mechanic. RLS on the table scopes rows to auth.uid(); the user_id
+// filter/insert here must match the signed-in user or the query returns
+// nothing / the insert is rejected.
 
 import { createClient } from '@/utils/supabase/client';
 

@@ -6,9 +6,12 @@
 | GET | /health | Service health check |
 | GET | /genres | Returns all rows from the `genres` table in Supabase |
 | GET | /bands | Returns all rows from the `bands` table in Supabase, including `genre_id` and `popularity` |
-| GET | /bands/{musicbrainz_id}/dossier | Artist dossier proxied from MusicBrainz (in-memory cached, 1 req/s upstream): life-span dates, origin areas, discography, and streaming/store links (`spotify`, `apple_music`, `youtube`, `bandcamp`, `soundcloud`, `homepage`) where MusicBrainz has URL relations |
-| GET | /bands/{musicbrainz_id}/cover | Album artwork thumbnail via Cover Art Archive, keyed off the same cached release-group lookup as the dossier. Returns `{"cover_url": string \| null}` — null when the artist's earliest official release has no art on file |
+| GET | /bands/{musicbrainz_id}/dossier | Artist dossier proxied from MusicBrainz (in-memory cached, 1 req/s upstream): life-span dates, origin areas, current + former lineup with roles, discography, and streaming/store links (`spotify`, `apple_music`, `youtube`, `bandcamp`, `soundcloud`, `homepage`) where MusicBrainz has URL relations |
+| GET | /bands/{musicbrainz_id}/cover | Album artwork thumbnail via Cover Art Archive, keyed off the same cached release-group lookup as the dossier. Returns `{"cover_url": string \| null}` — null when the artist's earliest official release has no art on file, or when the request timed out waiting for a turn in the shared MusicBrainz queue (never cached in that case — see docs/DECISIONS.md) |
+| GET | /bands/{musicbrainz_id}/romanization | Official MusicBrainz romanized/transliterated alias for a non-Latin-script artist name (e.g. 坂本龍一 → "Ryūichi Sakamoto"). Returns `{"romanized_name": string \| null}` — null when MusicBrainz has no curated `en`-locale artist-name alias, or under the same queue-timeout condition as `/cover`. The native name is always shown by the frontend; this is surfaced alongside it, never substituted |
+| GET | /bands/{musicbrainz_id}/similar | Related artists computed entirely from this project's own relational data (shared genre placement, descriptor-tag overlap, era/region overlap) — no external recommendation API, nothing that can hallucinate a relationship. Returns `{"results": [...]}`, each with `band_id`, `name`, `musicbrainz_id`, `genre_path`, `score`, `match_explanation`. `404` if the given mbid isn't a band in this catalog |
 | POST | /discover | Natural-language music search: decomposes free text into a structured plan (genre/era/region/mood) via the AI, constrained to real database vocabulary, and executes it as a scored query. See below |
+| POST | /discover/lyrics | Identifies a song/artist from a lyric fragment via the official Genius API, then cross-references into this catalog. See below |
 
 ### Dossier discography semantics
 
@@ -24,6 +27,28 @@ Each `release_groups[]` entry carries a `category` —
 outrank the primary (a "Live Album" is `live`, not `album`; `album` means
 *studio* album). `release_counts` aggregates those categories for display,
 e.g. `"3 STUDIO ALBUMS · 12 SINGLES · 4 COMPILATIONS"`.
+
+### Dossier lineup semantics
+
+`lineup[]` comes from MusicBrainz's "member of band" artist-relations,
+fetched on the same request as the rest of the dossier (no extra
+MusicBrainz call). Each entry:
+```json
+{
+  "name": "Dave Davies",
+  "musicbrainz_id": "65710ace-d0ea-45eb-afb7-291e6b13bee5",
+  "roles": ["original"],
+  "begin": "1964-02",
+  "end": "1996",
+  "current": false
+}
+```
+`roles` mixes membership-status words (`original`, `additional`, `touring`)
+and instrument/role words (`guitar`, `lead vocals`) — MusicBrainz doesn't
+separate them, so neither does this endpoint. Current members (`current:
+true`, no `end`) are sorted first, then former members by `begin` year.
+Empty when MusicBrainz has no member-relation data for that artist (common
+for solo artists, or bands with sparse community editing).
 
 ### POST /discover
 
@@ -56,13 +81,21 @@ signed out.
       "genre_path": ["Punk", "UK82"],
       "era": { "start": 1978, "end": 1983 },
       "region": "UK",
+      "name_script": "latin",
       "descriptor_tags": ["raw", "aggressive"],
+      "trivia": { "wikidata_qid": "Q188713", "founded_year": 1978, "founded_place": "London" },
       "popularity": 62,
       "score": 65.0,
       "match_explanation": "Matched because it's filed under UK82; active 1978–1983; based in UK; tagged raw."
     }
   ],
-  "schema_status": { "era_ready": true, "region_ready": true, "descriptor_ready": true }
+  "schema_status": {
+    "era_ready": true,
+    "region_ready": true,
+    "descriptor_ready": true,
+    "name_script_ready": true,
+    "trivia_ready": true
+  }
 }
 ```
 
@@ -74,13 +107,61 @@ signed out.
   (genre and region are hard filters when specified; era and mood are soft
   ranking boosts — see `backend/main.py` `_execute_plan` for the exact
   weights and rationale). Every result's `match_explanation` is built from
-  its own matched fields, never freely generated.
-- `schema_status` reports whether `bands.active_start_year`, `bands.region`,
-  and `bands.descriptor_tags` exist yet — see docs/DECISIONS.md for the
-  current migration-dependent limitations this implies (region-filtered
-  queries return zero results until `region_ready` is true).
+  its own matched fields, never freely generated. `trivia` is omitted/null
+  when Wikidata had no clean structured fact — never invented.
+- `schema_status` reports whether each enrichment column
+  (`bands.active_start_year`/`region`/`descriptor_tags`/`name_script`/`trivia`)
+  exists yet — see docs/DECISIONS.md for the migration-dependent limitations
+  this implies (region-filtered queries return zero results until
+  `region_ready` is true).
 - Every call is logged to `search_log` (query text, validated plan, result
   count) — see docs/DATA_DICTIONARY.md.
 - `400` if `query` is empty; `502` if the AI call itself fails.
+
+### POST /discover/lyrics
+
+**Request**
+```json
+{ "lyric_fragment": "we don't need no education", "user_id": "uuid-or-null" }
+```
+
+**Response — artist in the catalog**
+```json
+{
+  "query": "we don't need no education",
+  "matched_song": { "title": "Another Brick in the Wall, Pt. 2", "artist_name": "Pink Floyd" },
+  "catalog_match": {
+    "band_id": "uuid", "name": "Pink Floyd", "musicbrainz_id": "uuid",
+    "genre_path": ["Rock"], "era": { "start": 1965, "end": 2014 }, "region": "UK",
+    "descriptor_tags": [], "popularity": 91, "score": 100.0,
+    "match_explanation": "Identified from the lyric \"we don't need no education\" — matched to \"Another Brick in the Wall, Pt. 2\" by Pink Floyd."
+  },
+  "message": null
+}
+```
+
+**Response — song identified, artist not in the catalog**
+```json
+{
+  "query": "...",
+  "matched_song": { "title": "...", "artist_name": "..." },
+  "catalog_match": null,
+  "message": "Found the song (\"...\" by ...), but this artist isn't in our catalog yet."
+}
+```
+
+- Identifies the song/artist via the official Genius API (`/search`) —
+  never scrapes Genius (against their Terms of Service) and never fetches,
+  stores, or displays lyric text (Genius's API doesn't provide it
+  regardless — see docs/DECISIONS.md). `catalog_match`, when present, has
+  the same shape as a `/discover` result.
+- Cross-references the returned artist name against `bands.name`
+  (normalized match) — Genius exposes no MusicBrainz ID to match on
+  exactly, a disclosed precision limitation (docs/DECISIONS.md).
+- An unmatched fragment (`matched_song: null`) and a matched-song-but-
+  uncataloged-artist (`catalog_match: null`, `matched_song` present) are
+  both real, distinct, honestly-reported outcomes — never a silent failure.
+- `400` if `lyric_fragment` is empty. `503` if `GENIUS_ACCESS_TOKEN` isn't
+  configured. `502` if the Genius call itself fails.
 
 Additional endpoints are documented here as they ship.
