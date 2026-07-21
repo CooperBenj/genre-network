@@ -32,3 +32,6 @@ data/cleaning/.mb_cache/
 
 # Local descriptor-tag generation cache + audit log (data/cleaning/enrich_descriptor_tags.py)
 data/cleaning/.descriptor_cache/
+
+# Local Wikidata trivia cache (data/cleaning/enrich_band_trivia.py)
+data/cleaning/.wikidata_cache/

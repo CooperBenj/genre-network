@@ -96,15 +96,41 @@ _dossier_cache: dict[str, dict] = {}
 _mb_lock = threading.Lock()
 _mb_last_request = 0.0
 
+# How long a request will wait to even ACQUIRE the rate-limit lock before
+# giving up. Without this, a burst of concurrent callers (e.g. a /discover
+# browse page firing 40 GET /bands/{mbid}/cover requests, each a cache-miss
+# needing its own MusicBrainz round trip) queues everyone behind everyone
+# else with no bound — a dossier request arriving mid-burst was observed
+# hanging 45+ seconds with no response, confirmed via direct reproduction:
+# isolated, the same dossier resolved in under 2s. `Lock.acquire(timeout=)`
+# turns an unbounded queue wait into a clean, fast 502 instead. The 1 req/sec
+# pacing itself (below) is unaffected — this only bounds how long you'll
+# wait for your *turn*, not the pacing between turns.
+MB_LOCK_TIMEOUT_SECONDS = 10.0
+# Sanity bound on _mb_get_release_groups' pagination loop — no real artist's
+# official-release catalog should exceed this; guards against ever spinning
+# forever on a malformed/inconsistent release-count from MusicBrainz.
+MB_MAX_RELEASE_PAGES = 50
+
+
+class MusicBrainzBusy(Exception):
+    """Couldn't get a turn in the MusicBrainz request queue in time."""
+
 
 def _mb_get(path: str, params: dict) -> dict:
     """GET from MusicBrainz, enforcing their 1 req/sec limit."""
     global _mb_last_request
-    with _mb_lock:
+    if not _mb_lock.acquire(timeout=MB_LOCK_TIMEOUT_SECONDS):
+        raise MusicBrainzBusy(
+            f"MusicBrainz request queue busy — no turn within {MB_LOCK_TIMEOUT_SECONDS}s"
+        )
+    try:
         wait = 1.0 - (time.monotonic() - _mb_last_request)
         if wait > 0:
             time.sleep(wait)
         _mb_last_request = time.monotonic()
+    finally:
+        _mb_lock.release()
     response = requests.get(
         f"https://musicbrainz.org/ws/2/{path}",
         params={**params, "fmt": "json"},
@@ -128,7 +154,7 @@ def _mb_get_release_groups(mbid: str) -> list[dict]:
     """
     groups: dict[str, dict] = {}
     offset = 0
-    while True:
+    for _ in range(MB_MAX_RELEASE_PAGES):
         data = _mb_get(
             "release",
             {
@@ -147,6 +173,7 @@ def _mb_get_release_groups(mbid: str) -> list[dict]:
         offset += len(page)
         if not page or offset >= data.get("release-count", 0):
             return list(groups.values())
+    return list(groups.values())
 
 
 # MusicBrainz release-group types -> the buckets the UI shows. Secondary
@@ -186,6 +213,33 @@ def _classify_links(relations: list[dict]) -> dict[str, str]:
     return links
 
 
+def _extract_lineup(relations: list[dict]) -> list[dict]:
+    """Current + former members from "member of band" artist-relations —
+    present on the same `inc=url-rels+artist-rels` response already fetched
+    for links/life-span, so this costs no extra MusicBrainz request. Each
+    relation's `attributes` mixes membership-status words ("original",
+    "additional", "touring") with instrument/role words ("guitar", "lead
+    vocals") in the same list — MusicBrainz doesn't separate them, so both
+    are surfaced together as `roles` rather than guessed apart."""
+    members = []
+    for rel in relations:
+        if rel.get("type") != "member of band" or rel.get("target-type") != "artist":
+            continue
+        artist = rel.get("artist") or {}
+        members.append(
+            {
+                "name": artist.get("name"),
+                "musicbrainz_id": artist.get("id"),
+                "roles": rel.get("attributes") or [],
+                "begin": rel.get("begin"),
+                "end": rel.get("end"),
+                "current": not rel.get("ended", False),
+            }
+        )
+    members.sort(key=lambda m: (0 if m["current"] else 1, m["begin"] or "9999"))
+    return members
+
+
 @app.get("/bands/{mbid}/dossier")
 def band_dossier(mbid: str):
     mbid = mbid.lower()
@@ -195,8 +249,10 @@ def band_dossier(mbid: str):
         return _dossier_cache[mbid]
 
     try:
-        data = _mb_get(f"artist/{mbid}", {"inc": "url-rels"})
+        data = _mb_get(f"artist/{mbid}", {"inc": "url-rels+artist-rels"})
         raw_groups = _mb_get_release_groups(mbid)
+    except MusicBrainzBusy as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"MusicBrainz unavailable: {exc}") from exc
 
@@ -225,6 +281,7 @@ def band_dossier(mbid: str):
         "ended": life_span.get("ended", False),
         "area": (data.get("area") or {}).get("name"),
         "begin_area": (data.get("begin-area") or {}).get("name"),
+        "lineup": _extract_lineup(data.get("relations", [])),
         "release_groups": release_groups,
         "release_counts": release_counts,
         "links": _classify_links(data.get("relations", [])),
@@ -268,6 +325,14 @@ def band_cover(mbid: str):
 
     try:
         rg_id = _pick_cover_release_group(mbid)
+    except MusicBrainzBusy:
+        # Cover art is decorative — the frontend already renders a
+        # placeholder for a null cover_url, so degrade quietly here rather
+        # than erroring a request whose actual content (a dossier, a search
+        # result) doesn't depend on it. Crucially: NOT cached (see below) —
+        # this is "couldn't check right now," not "checked, no art," and
+        # caching it would wrongly hide real art forever once decided.
+        return {"cover_url": None}
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"MusicBrainz unavailable: {exc}") from exc
 
@@ -593,6 +658,7 @@ def _result_payload(entry: dict, tree: GenreTree, plan: QueryPlan) -> dict:
         "era": {"start": start, "end": end} if (start or end) else None,
         "region": band.get("region"),
         "descriptor_tags": band.get("descriptor_tags") or [],
+        "trivia": band.get("trivia"),
         "popularity": band.get("popularity"),
         "score": entry["score"],
         "match_explanation": _build_explanation(band, genre_name, plan, entry),
@@ -652,3 +718,112 @@ def discover(request: DiscoverRequest):
             "descriptor_ready": descriptor_ready,
         },
     }
+
+
+# --- Related artists: computed from our own relational data --------------
+#
+# Deliberately not an external recommendation API call — every dimension
+# here (genre placement, descriptor tags, era, region) already lives in
+# `bands`, so similarity is a transparent, explainable weighted overlap
+# over data this project already owns, the same principle as /discover's
+# scoring. No LLM involved; nothing here can hallucinate a relationship.
+
+SIMILAR_SAME_GENRE_SCORE = 40
+SIMILAR_SAME_FAMILY_SCORE = 20
+SIMILAR_DESCRIPTOR_WEIGHT = 30
+SIMILAR_ERA_SCORE = 10
+SIMILAR_REGION_SCORE = 10
+MAX_SIMILAR = 8
+
+
+def _top_level_id(tree: GenreTree, genre_id: str | None) -> str | None:
+    if not genre_id or genre_id not in tree.by_id:
+        return None
+    current = tree.by_id[genre_id]
+    while current.get("parent_genre_id"):
+        parent = tree.by_id.get(current["parent_genre_id"])
+        if not parent:
+            break
+        current = parent
+    return current["id"]
+
+
+def _compute_similar(band: dict, bands: list[dict], tree: GenreTree) -> list[dict]:
+    band_top = _top_level_id(tree, band.get("genre_id"))
+    band_tags = set(band.get("descriptor_tags") or [])
+    band_start, band_end = band.get("active_start_year"), band.get("active_end_year")
+
+    scored = []
+    for other in bands:
+        if other["id"] == band["id"]:
+            continue
+        confidence = other.get("genre_confidence")
+        if confidence is not None and confidence < 0.5:
+            continue
+
+        score = 0.0
+        reasons = []
+        if band.get("genre_id") and other.get("genre_id") == band.get("genre_id"):
+            score += SIMILAR_SAME_GENRE_SCORE
+            reasons.append("same genre")
+        elif band_top and _top_level_id(tree, other.get("genre_id")) == band_top:
+            score += SIMILAR_SAME_FAMILY_SCORE
+            reasons.append("same genre family")
+
+        other_tags = set(other.get("descriptor_tags") or [])
+        overlap = band_tags & other_tags
+        if band_tags and overlap:
+            score += SIMILAR_DESCRIPTOR_WEIGHT * (len(overlap) / len(band_tags))
+            reasons.append(f"shares {', '.join(sorted(overlap))}")
+
+        if band_start and other.get("active_start_year"):
+            o_start = other["active_start_year"]
+            o_end = other.get("active_end_year") or o_start
+            b_end = band_end or band_start
+            if o_start <= b_end and o_end >= band_start:
+                score += SIMILAR_ERA_SCORE
+                reasons.append("overlapping era")
+
+        if band.get("region") and other.get("region") == band.get("region"):
+            score += SIMILAR_REGION_SCORE
+            reasons.append(f"also based in {band['region']}")
+
+        if score <= 0:
+            continue
+        scored.append({"band": other, "score": round(score, 1), "reasons": reasons})
+
+    scored.sort(key=lambda e: (-e["score"], -(e["band"].get("popularity") or 0)))
+    return scored[:MAX_SIMILAR]
+
+
+@app.get("/bands/{mbid}/similar")
+def band_similar(mbid: str):
+    mbid = mbid.lower()
+    if not MBID_RE.match(mbid):
+        raise HTTPException(status_code=400, detail="invalid MusicBrainz id")
+
+    supabase = get_supabase()
+    genres, bands = _get_catalog(supabase)
+    tree = GenreTree(genres)
+    band = next((b for b in bands if (b.get("musicbrainz_id") or "").lower() == mbid), None)
+    if band is None:
+        raise HTTPException(status_code=404, detail="band not in catalog")
+
+    results = []
+    for entry in _compute_similar(band, bands, tree):
+        other = entry["band"]
+        results.append(
+            {
+                "band_id": other["id"],
+                "name": other["name"],
+                "musicbrainz_id": other["musicbrainz_id"],
+                "genre_path": _genre_path_names(tree, other.get("genre_id")),
+                "score": entry["score"],
+                "match_explanation": (
+                    "Similar because " + "; ".join(entry["reasons"]) + "."
+                    if entry["reasons"]
+                    else "Similar catalog placement."
+                ),
+            }
+        )
+    return {"results": results}

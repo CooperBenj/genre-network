@@ -4,7 +4,7 @@
 // writes user_explored_genres (RLS-scoped, fire-and-forget).
 
 import { createClient } from '@/utils/supabase/client';
-import { API_BASE_URL } from '@/lib/catalog';
+import { API_BASE_URL, type BandTrivia } from '@/lib/catalog';
 
 export type EraRange = { start_year: number | null; end_year: number | null } | null;
 
@@ -26,6 +26,7 @@ export type DiscoverResult = {
   era: { start: number | null; end: number | null } | null;
   region: string | null;
   descriptor_tags: string[];
+  trivia?: BandTrivia;
   popularity: number | null;
   score: number;
   match_explanation: string;
@@ -82,16 +83,47 @@ export function logDiscoverInteraction(
 
 const COVER_CACHE = new Map<string, Promise<string | null>>();
 
+// A browse page or search result grid can mount 30-40 CoverThumb components
+// at once, each wanting its own cover lookup. Firing all of them
+// concurrently floods the backend's shared MusicBrainz rate-limit queue
+// (1 req/sec, shared with the dossier endpoint) — observed in practice
+// starving a concurrently-opened dossier request for 45+ seconds even
+// though the same dossier resolved in under 2s in isolation. Capping
+// client-side concurrency here fixes the cause, not just the symptom (the
+// backend's own MB_LOCK_TIMEOUT_SECONDS bound is the belt-and-suspenders
+// backstop for whatever this doesn't catch — see docs/DECISIONS.md).
+const MAX_CONCURRENT_COVER_FETCHES = 4;
+let activeCoverFetches = 0;
+const coverFetchQueue: (() => void)[] = [];
+
+function runNextCoverFetch(): void {
+  if (activeCoverFetches >= MAX_CONCURRENT_COVER_FETCHES) return;
+  const next = coverFetchQueue.shift();
+  if (!next) return;
+  activeCoverFetches += 1;
+  next();
+}
+
 /** Cover Art Archive thumbnail for a band, via the backend's cache — one
- * in-flight request per mbid across the whole session, memoized here too so
- * re-rendering a card never refetches. */
+ * in-flight request per mbid across the whole session (memoized here too so
+ * re-rendering a card never refetches), concurrency-limited across mbids. */
 export function fetchCoverUrl(musicbrainzId: string): Promise<string | null> {
   const cached = COVER_CACHE.get(musicbrainzId);
   if (cached) return cached;
-  const promise = fetch(`${API_BASE_URL}/bands/${musicbrainzId}/cover`)
-    .then((res) => (res.ok ? res.json() : { cover_url: null }))
-    .then((data) => data.cover_url as string | null)
-    .catch(() => null);
+
+  const promise = new Promise<string | null>((resolve) => {
+    coverFetchQueue.push(() => {
+      fetch(`${API_BASE_URL}/bands/${musicbrainzId}/cover`)
+        .then((res) => (res.ok ? res.json() : { cover_url: null }))
+        .then((data) => resolve(data.cover_url as string | null))
+        .catch(() => resolve(null))
+        .finally(() => {
+          activeCoverFetches -= 1;
+          runNextCoverFetch();
+        });
+    });
+    runNextCoverFetch();
+  });
   COVER_CACHE.set(musicbrainzId, promise);
   return promise;
 }
