@@ -1,5 +1,5 @@
-// Shared catalog types + rules used by both the /graph archive view and the
-// /explore 3D view.
+// Shared catalog types + rules used by both the /graph archive view and
+// /discover.
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
 

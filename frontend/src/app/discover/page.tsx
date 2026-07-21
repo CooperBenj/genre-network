@@ -4,8 +4,8 @@
 // (docs/DECISIONS.md) — a single prominent query input against the real
 // query planner at POST /discover, plus a low-ceremony genre browse list
 // for users who'd rather not type. Same dark archive visual language as
-// /graph and /explore (colors/fonts from globals.css, .foil/.archive-grain
-// treatments) — no new visual language introduced.
+// /graph (colors/fonts from globals.css, .foil/.archive-grain treatments)
+// — no new visual language introduced.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -304,9 +304,6 @@ export default function DiscoverPage() {
           <span className="font-mono text-[10px] tracking-[0.3em] text-brass/70">DISCOVER</span>
         </div>
         <div className="flex items-baseline gap-5 font-mono text-xs text-bone/60">
-          <Link href="/explore" className="text-bone/40 hover:text-brass">
-            [ 3D FIELD ]
-          </Link>
           <Link href="/graph" className="text-bone/40 hover:text-brass">
             [ ARCHIVE ]
           </Link>

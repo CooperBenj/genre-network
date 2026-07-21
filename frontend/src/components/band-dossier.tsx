@@ -1,7 +1,7 @@
 'use client';
 
-// Band dossier panel, shared by the /graph archive view and the /explore 3D
-// view: identity, lifespan, streaming links, and the by-type discography.
+// Band dossier panel, shared by the /graph archive view and /discover:
+// identity, lifespan, streaming links, and the by-type discography.
 
 export type Tier = 'SURFACE CUT' | 'DEEP CUT' | 'BURIED' | 'LOST';
 
