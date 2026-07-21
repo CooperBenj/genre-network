@@ -87,6 +87,34 @@ export function logDiscoverInteraction(
     });
 }
 
+export type LyricSearchResponse = {
+  query: string;
+  matched_song: { title: string | null; artist_name: string | null } | null;
+  catalog_match: DiscoverResult | null;
+  message: string | null;
+};
+
+/** POST /discover/lyrics — identify a song/artist from a lyric fragment via
+ * the official Genius API (never scraped, never returns lyric text; see
+ * docs/DECISIONS.md), then cross-reference into this catalog. Returns a 503
+ * if GENIUS_ACCESS_TOKEN isn't configured server-side — surfaced to the
+ * caller as a thrown Error, same contract as runDiscoverQuery. */
+export async function runLyricSearch(
+  fragment: string,
+  userId: string | null
+): Promise<LyricSearchResponse> {
+  const res = await fetch(`${API_BASE_URL}/discover/lyrics`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lyric_fragment: fragment, user_id: userId }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ detail: undefined }));
+    throw new Error(body.detail || `lyric search failed (${res.status})`);
+  }
+  return res.json();
+}
+
 const ROMANIZATION_CACHE = new Map<string, Promise<string | null>>();
 
 /** Official MusicBrainz romanized/transliterated alias for a non-Latin-
