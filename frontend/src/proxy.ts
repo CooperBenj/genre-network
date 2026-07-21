@@ -31,7 +31,6 @@ export async function proxy(request: NextRequest) {
   const isProtected =
     isRoot ||
     request.nextUrl.pathname.startsWith('/graph') ||
-    request.nextUrl.pathname.startsWith('/explore') ||
     request.nextUrl.pathname.startsWith('/discover');
 
   if (!user && isProtected) {
@@ -40,8 +39,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // /discover is the primary discovery mechanism; /explore remains the 3D
-  // browse experience; /graph stays reachable as a lightweight fallback.
+  // /discover is the primary discovery mechanism; /graph stays reachable as
+  // a lightweight secondary browse fallback. /explore (a 3D spatial-field
+  // interface) was removed after user testing showed the interaction model
+  // didn't serve this product's actual users — see docs/DECISIONS.md.
   if (user && isRoot) {
     const url = request.nextUrl.clone();
     url.pathname = '/discover';
@@ -52,5 +53,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/graph/:path*', '/explore/:path*', '/discover/:path*'],
+  matcher: ['/', '/graph/:path*', '/discover/:path*'],
 };

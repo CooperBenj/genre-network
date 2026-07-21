@@ -18,22 +18,31 @@ tag votes with a stored confidence score (`data/cleaning/reclean_genres.py`),
 genre-name audit added, and dossier release counts fixed to count official
 releases by type (studio album / EP / single / live / compilation).
 
-Interface pivot, round two (July 2026): natural-language discovery at
-`/discover` **is now the primary product interface**. Authenticated users
-land there; a single free-text query decomposes into a structured, auditable
-plan (genre/era/region/mood) run against real relational data — see
-docs/DECISIONS.md for the query-planner architecture and its current limits.
-`/explore` (the 3D first-person field, itself made primary earlier this same
-month — see below) remains a fully-supported **secondary** experience for
-open-ended spatial browsing; it was not deprecated, it just isn't the fastest
-path to a specific answer, which is what most discovery queries actually are.
-`/graph` stays a passive fallback with no further feature investment.
+Interface history (July 2026, three pivots in one month — current state is
+the last bullet, kept in order because each pivot was a real, deliberate
+decision worth being honest about, not something to quietly erase):
 
-Interface pivot, round one (July 2026, superseded above): the 3D first-person
-field at `/explore` (React Three Fiber) became the primary interface for one
-release. It carries auth gating, per-user fog-of-war persistence, ⌘K
-search-as-teleport, band dossiers, and the LOD/label/fog depth systems, and
-remains fully live — see docs/DECISIONS.md for why it stayed rather than
-being cut. This had pulled the PRD's "Spatial Exploration (Phase 5+)" vision
-forward into the current product rather than deferring it; that vision is
-still delivered, just no longer the front door.
+1. **The 3D first-person field at `/explore`** (React Three Fiber) shipped as
+   the primary interface: auth gating, per-user fog-of-war persistence, ⌘K
+   search-as-teleport, band dossiers, LOD/label/fog depth systems — verified
+   end to end, 60fps at full catalog scale.
+2. One release later, **`/discover` (natural-language search) became
+   primary** instead, with `/explore` kept on as a secondary, fully-supported
+   spatial-browsing experience — not deprecated, just no longer the front
+   door, on the reasoning that most discovery intent wants a fast specific
+   answer, not open-ended wandering.
+3. **`/explore` was then removed entirely** after direct user testing showed
+   the 3D spatial-navigation interaction model didn't actually serve this
+   product's real users — people doing focused, information-dense discovery,
+   not open-ended exploration of a space. This was the right call despite
+   the engineering quality of what was cut (real bug fixes, real RLS
+   integration, real perf work) — technical quality invested in a feature is
+   not a reason to keep an interaction model that testing disproved. Full
+   reasoning in docs/DECISIONS.md.
+
+Current state: `/discover` **is the primary product interface**. A
+free-text query decomposes into a structured, auditable plan (genre/era/
+region/mood) run against real relational data — see docs/DECISIONS.md for
+the query-planner architecture and its current limits. `/graph` remains a
+passive secondary browse fallback with no further feature investment.
+`/explore` no longer exists in the codebase.
