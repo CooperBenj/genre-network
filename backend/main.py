@@ -396,6 +396,10 @@ def band_romanization(mbid: str):
 
     try:
         data = _mb_get(f"artist/{mbid}", {"inc": "aliases"})
+    except MusicBrainzBusy:
+        # Decorative, like cover art (see GET /bands/{mbid}/cover) — degrade
+        # quietly and don't cache a transient busy state as "no romanization".
+        return {"romanized_name": None}
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"MusicBrainz unavailable: {exc}") from exc
 
@@ -417,6 +421,7 @@ def band_romanization(mbid: str):
 # output, so every result traces to specific column values.
 
 DISCOVER_MODEL = "claude-sonnet-5"
+ANTHROPIC_TIMEOUT_SECONDS = 30.0
 MAX_RESULTS = 30
 
 # Transparent, documented scoring weights (out of 100). Genre and region are
@@ -738,7 +743,9 @@ def discover(request: DiscoverRequest):
     region_names = sorted({b["region"] for b in bands if b.get("region")}) if region_ready else []
     genre_names = [g["name"] for g in genres]
 
-    ai_client = anthropic.Anthropic()
+    # Explicit timeout: the SDK default is 10 minutes, far too long for a
+    # live, user-facing search request to hang on a single external call.
+    ai_client = anthropic.Anthropic(timeout=ANTHROPIC_TIMEOUT_SECONDS)
     try:
         raw_plan = _decompose_query(ai_client, query, genre_names, region_names)
     except Exception as exc:
