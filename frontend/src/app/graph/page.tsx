@@ -7,9 +7,12 @@ import { fetchExploredGenres, persistExploredGenre } from '@/lib/explored';
 import {
   API_BASE_URL,
   hasConfidentGenre,
+  passesScriptFilter,
   type Band,
   type Genre,
+  type ScriptFilter,
 } from '@/lib/catalog';
+import { fetchRomanizedName } from '@/lib/discover';
 import {
   BandDossierPanel,
   TIER_STYLE,
@@ -82,6 +85,27 @@ function redact(name: string): string {
   return '▮'.repeat(Math.max(3, Math.min(name.length, 14)));
 }
 
+/** Official MusicBrainz romanization, lazily fetched only for non-Latin-
+ * script bands — shown alongside the native name, never replacing it. */
+function RomanizedName({ band }: { band: Band }) {
+  const [name, setName] = useState<string | null>(null);
+  const script = band.name_script;
+
+  useEffect(() => {
+    if (script === 'latin' || script == null) return;
+    let cancelled = false;
+    fetchRomanizedName(band.musicbrainz_id).then((result) => {
+      if (!cancelled) setName(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [band.musicbrainz_id, script]);
+
+  if (!name) return null;
+  return <span className="ml-1.5 font-mono text-[10px] font-normal normal-case text-bone/40">({name})</span>;
+}
+
 export default function GraphPage() {
   const router = useRouter();
 
@@ -101,6 +125,9 @@ export default function GraphPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [highlighted, setHighlighted] = useState<string | null>(null);
+  // Display-only toggle (docs/DECISIONS.md) — never a database filter, and
+  // always defaults to showing every script.
+  const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
 
   const userIdRef = useRef<string | null>(null);
   const ledgerIdRef = useRef(0);
@@ -127,6 +154,7 @@ export default function GraphPage() {
     const map = new Map<string, Band[]>();
     for (const band of bands) {
       if (!band.genre_id || !hasConfidentGenre(band)) continue;
+      if (!passesScriptFilter(band.name_script, scriptFilter)) continue;
       const list = map.get(band.genre_id) ?? [];
       list.push(band);
       map.set(band.genre_id, list);
@@ -135,7 +163,7 @@ export default function GraphPage() {
       list.sort((a, b) => (b.popularity ?? -1) - (a.popularity ?? -1));
     }
     return map;
-  }, [bands]);
+  }, [bands, scriptFilter]);
 
   const bandMetaById = useMemo(() => {
     const map = new Map<string, BandMeta>();
@@ -477,6 +505,14 @@ export default function GraphPage() {
           >
             [ search ⌘K ]
           </button>
+          <button
+            type="button"
+            onClick={() => setScriptFilter((f) => (f === 'all' ? 'latin_only' : 'all'))}
+            className="pointer-events-auto text-bone/40 hover:text-brass"
+            title="Display toggle only — never removes artifacts from the archive"
+          >
+            [ script: {scriptFilter === 'all' ? 'all' : 'latin only'} ]
+          </button>
           <span>
             RECOVERED <span className="text-brass">{recovered.size}</span>/{totalRecoverable}
           </span>
@@ -582,6 +618,7 @@ export default function GraphPage() {
               <>
                 <div className="font-display text-lg uppercase tracking-wide text-bone/90">
                   {band.name}
+                  <RomanizedName band={band} />
                 </div>
                 <div className="mt-1 font-mono text-[10px] text-bone/40">
                   {band.country ?? 'ORIGIN UNKNOWN'} · №{(meta?.rank ?? 0) + 1} OF {meta?.ofTotal}

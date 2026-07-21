@@ -310,7 +310,10 @@ def _pick_cover_release_group(mbid: str) -> str | None:
         return None
 
     def sort_key(rg: dict) -> tuple[bool, str]:
-        return (_classify_release_group(rg) != "album", rg.get("first-release-date") or "9999")
+        return (
+            _classify_release_group(rg) != "album",
+            rg.get("first-release-date") or "9999",
+        )
 
     return sorted(groups, key=sort_key)[0].get("id")
 
@@ -343,7 +346,8 @@ def band_cover(mbid: str):
             if response.status_code == 200:
                 images = response.json().get("images", [])
                 front = next(
-                    (img for img in images if img.get("front")), images[0] if images else None
+                    (img for img in images if img.get("front")),
+                    images[0] if images else None,
                 )
                 if front:
                     cover_url = (front.get("thumbnails") or {}).get("250") or front.get("image")
@@ -352,6 +356,51 @@ def band_cover(mbid: str):
 
     result = {"cover_url": cover_url}
     _cover_cache[mbid] = result
+    return result
+
+
+# --- Romanization: official MusicBrainz alias for non-Latin-script artists ---
+#
+# Accessibility/UX metadata (see docs/DECISIONS.md, docs/DATA_DICTIONARY.md
+# bands.name_script): surfaces a romanized/transliterated alternate name
+# alongside (never replacing) the native bands.name, when MusicBrainz curates
+# one. The existing data/cleaning/.mb_cache/ was built with inc=genres+tags
+# and carries no alias data, and only the small non-Latin-script minority of
+# the catalog would ever need this — so, like /bands/{mbid}/cover, this is a
+# live per-artist lookup with an in-process cache rather than a bulk backfill
+# of alias data for the whole catalog.
+
+_romanization_cache: dict[str, dict] = {}
+
+
+def _pick_romanized_name(aliases: list[dict]) -> str | None:
+    """The primary English-locale 'Artist name' alias, if MusicBrainz has
+    one — that's their own curated romanization/transliteration, not a
+    guess. Falls back to the first English-locale artist-name alias if none
+    is marked primary; returns None (never invents one) if there's no
+    English-locale artist-name alias at all."""
+    candidates = [a for a in aliases if a.get("locale") == "en" and a.get("type") == "Artist name"]
+    primary = next((a for a in candidates if a.get("primary")), None)
+    if primary:
+        return primary.get("name")
+    return candidates[0].get("name") if candidates else None
+
+
+@app.get("/bands/{mbid}/romanization")
+def band_romanization(mbid: str):
+    mbid = mbid.lower()
+    if not MBID_RE.match(mbid):
+        raise HTTPException(status_code=400, detail="invalid MusicBrainz id")
+    if mbid in _romanization_cache:
+        return _romanization_cache[mbid]
+
+    try:
+        data = _mb_get(f"artist/{mbid}", {"inc": "aliases"})
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"MusicBrainz unavailable: {exc}") from exc
+
+    result = {"romanized_name": _pick_romanized_name(data.get("aliases", []))}
+    _romanization_cache[mbid] = result
     return result
 
 
@@ -492,13 +541,19 @@ def _build_plan_prompt(query: str, genre_names: list[str], region_names: list[st
 
 
 def _decompose_query(
-    ai_client: anthropic.Anthropic, query: str, genre_names: list[str], region_names: list[str]
+    ai_client: anthropic.Anthropic,
+    query: str,
+    genre_names: list[str],
+    region_names: list[str],
 ) -> QueryPlan:
     response = ai_client.messages.parse(
         model=DISCOVER_MODEL,
         max_tokens=1024,
         messages=[
-            {"role": "user", "content": _build_plan_prompt(query, genre_names, region_names)}
+            {
+                "role": "user",
+                "content": _build_plan_prompt(query, genre_names, region_names),
+            }
         ],
         output_format=QueryPlan,
     )
@@ -657,6 +712,7 @@ def _result_payload(entry: dict, tree: GenreTree, plan: QueryPlan) -> dict:
         "genre_path": genre_path,
         "era": {"start": start, "end": end} if (start or end) else None,
         "region": band.get("region"),
+        "name_script": band.get("name_script"),
         "descriptor_tags": band.get("descriptor_tags") or [],
         "trivia": band.get("trivia"),
         "popularity": band.get("popularity"),
@@ -678,6 +734,7 @@ def discover(request: DiscoverRequest):
     era_ready = _has_column(supabase, "bands", "active_start_year")
     region_ready = _has_column(supabase, "bands", "region")
     descriptor_ready = _has_column(supabase, "bands", "descriptor_tags")
+    name_script_ready = _has_column(supabase, "bands", "name_script")
     region_names = sorted({b["region"] for b in bands if b.get("region")}) if region_ready else []
     genre_names = [g["name"] for g in genres]
 
@@ -716,6 +773,7 @@ def discover(request: DiscoverRequest):
             "era_ready": era_ready,
             "region_ready": region_ready,
             "descriptor_ready": descriptor_ready,
+            "name_script_ready": name_script_ready,
         },
     }
 

@@ -4,7 +4,7 @@
 // writes user_explored_genres (RLS-scoped, fire-and-forget).
 
 import { createClient } from '@/utils/supabase/client';
-import { API_BASE_URL, type BandTrivia } from '@/lib/catalog';
+import { API_BASE_URL, type BandTrivia, type NameScript } from '@/lib/catalog';
 
 export type EraRange = { start_year: number | null; end_year: number | null } | null;
 
@@ -25,6 +25,7 @@ export type DiscoverResult = {
   genre_path: string[];
   era: { start: number | null; end: number | null } | null;
   region: string | null;
+  name_script: NameScript;
   descriptor_tags: string[];
   trivia?: BandTrivia;
   popularity: number | null;
@@ -32,7 +33,12 @@ export type DiscoverResult = {
   match_explanation: string;
 };
 
-export type SchemaStatus = { era_ready: boolean; region_ready: boolean; descriptor_ready: boolean };
+export type SchemaStatus = {
+  era_ready: boolean;
+  region_ready: boolean;
+  descriptor_ready: boolean;
+  name_script_ready: boolean;
+};
 
 export type DiscoverResponse = {
   query: string;
@@ -79,6 +85,23 @@ export function logDiscoverInteraction(
     .then(({ error }) => {
       if (error) console.error('discover interaction insert failed:', error.message);
     });
+}
+
+const ROMANIZATION_CACHE = new Map<string, Promise<string | null>>();
+
+/** Official MusicBrainz romanized/transliterated alias for a non-Latin-
+ * script artist, via the backend's cache — surfaced alongside the native
+ * name, never replacing it (docs/DECISIONS.md). One in-flight request per
+ * mbid across the session, same lazy/memoized pattern as fetchCoverUrl. */
+export function fetchRomanizedName(musicbrainzId: string): Promise<string | null> {
+  const cached = ROMANIZATION_CACHE.get(musicbrainzId);
+  if (cached) return cached;
+  const promise = fetch(`${API_BASE_URL}/bands/${musicbrainzId}/romanization`)
+    .then((res) => (res.ok ? res.json() : { romanized_name: null }))
+    .then((data) => data.romanized_name as string | null)
+    .catch(() => null);
+  ROMANIZATION_CACHE.set(musicbrainzId, promise);
+  return promise;
 }
 
 const COVER_CACHE = new Map<string, Promise<string | null>>();
