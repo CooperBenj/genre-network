@@ -11,11 +11,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
-import { API_BASE_URL, hasConfidentGenre, type Band, type Genre } from '@/lib/catalog';
+import {
+  API_BASE_URL,
+  hasConfidentGenre,
+  passesScriptFilter,
+  type Band,
+  type Genre,
+  type ScriptFilter,
+} from '@/lib/catalog';
 import {
   runDiscoverQuery,
   logDiscoverInteraction,
   fetchCoverUrl,
+  fetchRomanizedName,
   type DiscoverResponse,
   type DiscoverResult,
 } from '@/lib/discover';
@@ -54,6 +62,26 @@ function CoverThumb({ musicbrainzId, name }: { musicbrainzId: string; name: stri
   );
 }
 
+/** Official MusicBrainz romanization, lazily fetched only for non-Latin-
+ * script results — shown alongside the native name, never replacing it. */
+function RomanizedName({ musicbrainzId, script }: { musicbrainzId: string; script: DiscoverResult['name_script'] }) {
+  const [name, setName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (script === 'latin' || script == null) return;
+    let cancelled = false;
+    fetchRomanizedName(musicbrainzId).then((result) => {
+      if (!cancelled) setName(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [musicbrainzId, script]);
+
+  if (!name) return null;
+  return <span className="ml-1.5 font-mono text-xs font-normal normal-case text-bone/45">({name})</span>;
+}
+
 function ResultCard({
   result,
   queryText,
@@ -89,6 +117,7 @@ function ResultCard({
             className="truncate text-left font-display text-lg uppercase tracking-wide text-bone/90 hover:text-brass"
           >
             {result.name}
+            <RomanizedName musicbrainzId={result.musicbrainz_id} script={result.name_script} />
           </button>
           {result.score > 0 && (
             <span className="shrink-0 font-mono text-[10px] text-bone/30">{result.score}</span>
@@ -150,6 +179,9 @@ export default function DiscoverPage() {
     musicbrainzId: string;
     data: Dossier | 'loading' | 'error';
   } | null>(null);
+  // Display-only toggle (docs/DECISIONS.md) — never a database filter, and
+  // always defaults to showing every script.
+  const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -241,6 +273,7 @@ export default function DiscoverPage() {
           genre_path: genre ? pathTo(genre).map((g) => g.name) : [],
           era: null,
           region: null,
+          name_script: band.name_script ?? null,
           descriptor_tags: [],
           popularity: band.popularity,
           score: 0,
@@ -323,7 +356,11 @@ export default function DiscoverPage() {
     [bands, dossier]
   );
 
-  const displayResults = browseGenre ? browseResults : response?.results ?? null;
+  const allResults = browseGenre ? browseResults : response?.results ?? null;
+  const displayResults = useMemo(
+    () => allResults?.filter((r) => passesScriptFilter(r.name_script, scriptFilter)) ?? null,
+    [allResults, scriptFilter]
+  );
   const plan = response?.plan ?? null;
 
   if (catalogError) {
@@ -380,6 +417,24 @@ export default function DiscoverPage() {
             className="w-full border border-steel bg-slab px-4 py-3 font-mono text-sm text-bone placeholder-bone/25 outline-none focus:border-brass-dim"
           />
         </form>
+
+        <div className="mb-4 flex items-center gap-2 font-mono text-[10px] tracking-widest text-bone/40">
+          <span>SHOW:</span>
+          <button
+            type="button"
+            onClick={() => setScriptFilter('all')}
+            className={scriptFilter === 'all' ? 'text-brass' : 'text-bone/40 hover:text-brass'}
+          >
+            [ ALL SCRIPTS ]
+          </button>
+          <button
+            type="button"
+            onClick={() => setScriptFilter('latin_only')}
+            className={scriptFilter === 'latin_only' ? 'text-brass' : 'text-bone/40 hover:text-brass'}
+          >
+            [ LATIN SCRIPT ONLY ]
+          </button>
+        </div>
 
         {searching && (
           <p className="cursor-blink font-mono text-xs text-bone/50">SCANNING THE ARCHIVE</p>
@@ -447,7 +502,13 @@ export default function DiscoverPage() {
           </div>
         )}
 
-        {displayResults && displayResults.length === 0 && (
+        {displayResults && displayResults.length === 0 && allResults && allResults.length > 0 && (
+          <p className="font-mono text-xs text-bone/40">
+            {allResults.length} result{allResults.length === 1 ? '' : 's'} hidden by the LATIN
+            SCRIPT ONLY display filter — switch to ALL SCRIPTS above to see them.
+          </p>
+        )}
+        {displayResults && displayResults.length === 0 && (!allResults || allResults.length === 0) && (
           <p className="font-mono text-xs text-bone/40">
             Nothing matched. Try naming a genre, era, place, or mood the archive actually has data
             for.

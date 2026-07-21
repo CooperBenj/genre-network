@@ -11,7 +11,9 @@ used by seed_genre_tree.py and reclean_genres.py.
 
 from pathlib import Path
 
-MIGRATION_PATH = Path(__file__).resolve().parent.parent / "migrations" / "0001_discover_schema.sql"
+MIGRATION_PATH = (
+    Path(__file__).resolve().parent.parent / "migrations" / "0001_discover_schema.sql"
+)
 
 
 def has_column(client, table: str, column: str) -> bool:
@@ -30,13 +32,15 @@ def has_table(client, table: str) -> bool:
     return True
 
 
-def require_columns(client, table: str, columns: list[str]) -> bool:
+def require_columns(
+    client, table: str, columns: list[str], migration_path: Path | None = None
+) -> bool:
     missing = [c for c in columns if not has_column(client, table, c)]
     if not missing:
         return True
     cols = ", ".join(f"{table}.{c}" for c in missing)
     print(
         f"\n{cols} missing — run this once in the Supabase SQL editor, then "
-        f"re-run with `apply`:\n    {MIGRATION_PATH}"
+        f"re-run with `apply`:\n    {migration_path or MIGRATION_PATH}"
     )
     return False
