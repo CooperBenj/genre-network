@@ -28,7 +28,7 @@ Three phases (cache lives in data/cleaning/.wikidata_cache/, gitignored):
 
   python data/cleaning/enrich_band_trivia.py apply
       Write bands.trivia. Refuses to run if
-      data/migrations/0002_band_trivia.sql hasn't been applied yet.
+      data/migrations/0003_band_trivia.sql hasn't been applied yet.
 
 Requires backend/.env with SUPABASE_URL / SUPABASE_KEY. No Anthropic key
 needed — this script makes no LLM calls.
@@ -56,7 +56,7 @@ CACHE_DIR = CLEANING_DIR / ".wikidata_cache"
 PAGE_SIZE = 1000
 REQUEST_DELAY_SECONDS = 1.0
 WIKIDATA_UA = "genre-network/0.1 (https://github.com/CooperBenj/genre-network)"
-MIGRATION_PATH = CLEANING_DIR.parent / "migrations" / "0002_band_trivia.sql"
+MIGRATION_PATH = CLEANING_DIR.parent / "migrations" / "0003_band_trivia.sql"
 
 SPARQL_TEMPLATE = """
 SELECT ?item ?inception ?formationLocationLabel
