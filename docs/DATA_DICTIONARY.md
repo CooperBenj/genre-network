@@ -19,6 +19,13 @@ behavior (the global flag is reporting-only, not persisted here).
 | name | text, unique | Genre/subgenre/micro-genre name | Seed taxonomy + Claude-generated tree |
 | parent_genre_id | uuid, references genres(id), nullable | Parent in the hierarchy; null for top-level genres | Generated |
 
+**Row Level Security is enabled** (`data/migrations/0004_public_table_rls.sql`,
+July 2026 — a Supabase security-linter finding, previously RLS was disabled
+here entirely). Public catalog data: anyone, including anonymous requests,
+can `SELECT`. No `INSERT`/`UPDATE`/`DELETE` policy exists for any role — the
+only way to write is the backend's service-role key, which bypasses RLS
+(same key every `data/ingestion/`/`data/cleaning/` script already uses).
+
 ## bands
 | Field | Type | Meaning | Source |
 |---|---|---|---|
@@ -35,6 +42,14 @@ behavior (the global flag is reporting-only, not persisted here).
 | descriptor_tags | text[], nullable | 1-4 mood/intensity descriptors from the fixed, closed vocabulary in `data/cleaning/descriptor_vocabulary.py` (28 words spanning intensity/mood/production texture — never open-ended LLM text). Claude assigns tags per band from cached MusicBrainz folksonomy tags + genre lineage + era only, never told the band's name (so it cannot draw on outside knowledge of that specific artist); evidence + rationale for every assignment is logged to `data/cleaning/.descriptor_cache/` for audit. NULL/empty when the band has neither tags nor a genre placement to draw evidence from | `data/cleaning/enrich_descriptor_tags.py` |
 | name_script | text, nullable | Script/writing-system of `name`, one of `latin` \| `cjk` \| `cyrillic` \| `other`, detected via Unicode character-name analysis (`data/cleaning/name_script.py`: buckets each letter by its `unicodedata.name` prefix — e.g. `LATIN`, `CJK UNIFIED IDEOGRAPH`/`HIRAGANA`/`KATAKANA`, `CYRILLIC` — and returns whichever bucket has the most letters in the name; diacritics like José or Antonín Dvořák stay `latin`, punctuation/quote variants like Lee "Scratch" Perry are ignored entirely since only letters are counted). NULL until `data/cleaning/detect_name_script.py apply` has run. **This is UX/accessibility metadata only, not a data-quality or exclusion mechanism** — no artist is treated as lower quality, hidden, or removed from the catalog based on this field; the underlying `name` value was never incorrect. It exists solely to drive an optional client-side display toggle ("Show: All scripts / Latin script only") in `/discover` and `/graph`, defaulting to showing every script. See docs/DECISIONS.md | `data/cleaning/detect_name_script.py` |
 | trivia | jsonb, nullable | Sourced facts — a subset of `{wikidata_qid, founded_year, founded_place, awards[]}`, each key present only when Wikidata had a clean structured value for it. Matched to the band via MusicBrainz artist ID (Wikidata property `P434`, exact — no name-matching ambiguity). **Never LLM-generated** — every value traces to a specific Wikidata claim; a fact Wikidata doesn't have is omitted, never invented. NULL until `data/cleaning/enrich_band_trivia.py apply` has run | `data/cleaning/enrich_band_trivia.py` |
+
+**Row Level Security is enabled** (`data/migrations/0004_public_table_rls.sql`,
+July 2026 — a Supabase security-linter finding; RLS was disabled here
+entirely before this, and the anon key could `INSERT` directly into this
+table via PostgREST — confirmed live and immediately cleaned up, see
+docs/DECISIONS.md). Same shape as `genres`: public `SELECT` for anyone, no
+`INSERT`/`UPDATE`/`DELETE` policy for any role — only the backend's
+service-role key can write.
 
 ## user_explored_genres
 Per-user fog-of-war state: one row per (user, genre) the user has uncovered on the
