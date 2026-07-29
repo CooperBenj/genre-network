@@ -1,7 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+// /graph — browse the catalog by genre, as plain cards.
+//
+// Click a top-level genre to see its subgenres; click down until you reach a
+// genre that has bands, which render through the same BandCard component
+// /discover uses. Nothing is hidden or gated: every genre that exists is
+// always clickable (docs/DECISIONS.md — the earlier progression-gating
+// mechanic was removed). What a signed-in user has opened is still recorded
+// in user_explored_genres for future personalization, but it never affects
+// what is shown.
+
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { fetchExploredGenres, persistExploredGenre } from '@/lib/explored';
 import {
@@ -12,131 +23,77 @@ import {
   type Genre,
   type ScriptFilter,
 } from '@/lib/catalog';
-import { fetchRomanizedName } from '@/lib/discover';
-import {
-  BandDossierPanel,
-  TIER_STYLE,
-  type Dossier,
-  type Tier,
-} from '@/components/band-dossier';
+import { bandToResult } from '@/lib/discover';
+import { BandCard } from '@/components/band-card';
+import { BandDetailPanel, type Dossier } from '@/components/band-detail';
 
-const METERS_PER_ARTIFACT = 12;
-const SHAFT_BASE_DEPTH = 40;
-const METERS_PER_LEVEL = 450;
+type DetailState = {
+  name: string;
+  musicbrainzId: string;
+  genrePath: string[];
+  data: Dossier | 'loading' | 'error';
+} | null;
 
-type BandMeta = {
-  rank: number;
-  ofTotal: number;
-  tier: Tier;
-  depth: number;
-  serial: string;
-};
-
-type View = { kind: 'surface' } | { kind: 'shaft'; path: Genre[] };
-type ShaftRow = { kind: 'band'; band: Band } | { kind: 'portal'; genre: Genre };
-type LedgerEntry = { id: number; text: string };
-type DossierState = { band: Band; data: Dossier | 'loading' | 'error' } | null;
-
-function hashString(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash * 31 + str.charCodeAt(i)) | 0;
-  }
-  return hash;
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
-function serialFor(mbid: string): string {
-  const n = (Math.abs(hashString(mbid)) % 9000) + 1000;
-  return `GN-${n}`;
-}
-
-function levelOf(genre: Genre, byId: Map<string, Genre>): number {
-  let level = 1;
-  let current = genre;
-  while (current.parent_genre_id) {
-    const parent = byId.get(current.parent_genre_id);
-    if (!parent || level >= 3) break;
-    current = parent;
-    level += 1;
-  }
-  return level;
-}
-
-function tierFor(rank: number, ofTotal: number, popularity: number | null): Tier {
-  if (popularity === null) return 'LOST';
-  const r = rank / ofTotal;
-  if (r < 0.25) return 'SURFACE CUT';
-  if (r < 0.5) return 'DEEP CUT';
-  if (r < 0.75) return 'BURIED';
-  return 'LOST';
-}
-
-/** Interleave subgenre portals evenly between a genre's band rows. */
-function buildShaftRows(bands: Band[], children: Genre[]): ShaftRow[] {
-  const rows: ShaftRow[] = bands.map((band) => ({ kind: 'band', band }));
-  children.forEach((child, i) => {
-    const at = Math.min(rows.length, Math.floor(((i + 1) * bands.length) / (children.length + 1)) + i);
-    rows.splice(at, 0, { kind: 'portal', genre: child });
-  });
-  return rows;
-}
-
-function redact(name: string): string {
-  return '▮'.repeat(Math.max(3, Math.min(name.length, 14)));
-}
-
-/** Official MusicBrainz romanization, lazily fetched only for non-Latin-
- * script bands — shown alongside the native name, never replacing it. */
-function RomanizedName({ band }: { band: Band }) {
-  const [name, setName] = useState<string | null>(null);
-  const script = band.name_script;
-
-  useEffect(() => {
-    if (script === 'latin' || script == null) return;
-    let cancelled = false;
-    fetchRomanizedName(band.musicbrainz_id).then((result) => {
-      if (!cancelled) setName(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [band.musicbrainz_id, script]);
-
-  if (!name) return null;
-  return <span className="ml-1.5 font-mono text-[10px] font-normal normal-case text-bone/40">({name})</span>;
-}
-
-export default function GraphPage() {
+function GraphBrowser() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const genreId = searchParams.get('genre');
+  const focusBandId = searchParams.get('band');
 
   const [genres, setGenres] = useState<Genre[]>([]);
   const [bands, setBands] = useState<Band[]>([]);
-  const [explored, setExplored] = useState<Set<string>>(new Set());
-  const [recovered, setRecovered] = useState<Set<string>>(new Set());
-  const [justRecovered, setJustRecovered] = useState<Set<string>>(new Set());
-  const [view, setView] = useState<View>({ kind: 'surface' });
-  const [ascending, setAscending] = useState(false);
-  const [dossier, setDossier] = useState<DossierState>(null);
-  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  // Genres this user has already been recorded as opening. A ref, not state:
+  // nothing renders from it, it exists purely to avoid re-inserting the same
+  // row on every navigation.
+  const exploredRef = useRef<Set<string>>(new Set());
+  const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [detail, setDetail] = useState<DetailState>(null);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [booting, setBooting] = useState(true);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   // Display-only toggle (docs/DECISIONS.md) — never a database filter, and
   // always defaults to showing every script.
   const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
 
-  const userIdRef = useRef<string | null>(null);
-  const ledgerIdRef = useRef(0);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const gaugeNeedleRef = useRef<HTMLDivElement | null>(null);
-  const gaugeLabelRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const supabase = createClient();
+        const [genresRes, bandsRes, userRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/genres`),
+          fetch(`${API_BASE_URL}/bands`),
+          supabase.auth.getUser(),
+        ]);
+        if (!genresRes.ok || !bandsRes.ok) throw new Error('failed to reach the backend');
+        const genresData: Genre[] = await genresRes.json();
+        const bandsData: Band[] = await bandsRes.json();
+        const user = userRes.data.user;
+        const exploredIds = user ? await fetchExploredGenres(user.id) : new Set<string>();
+        if (cancelled) return;
+        setGenres(genresData);
+        setBands(bandsData);
+        setUserId(user?.id ?? null);
+        setUserEmail(user?.email ?? null);
+        exploredRef.current = exploredIds;
+        setReady(true);
+      } catch (err) {
+        if (!cancelled) setError((err as Error).message);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const genreById = useMemo(() => new Map(genres.map((g) => [g.id, g])), [genres]);
+  const topLevel = useMemo(() => genres.filter((g) => g.parent_genre_id === null), [genres]);
 
   const childrenByParent = useMemo(() => {
     const map = new Map<string, Genre[]>();
@@ -146,10 +103,11 @@ export default function GraphPage() {
       list.push(genre);
       map.set(genre.parent_genre_id, list);
     }
+    for (const list of map.values()) list.sort((a, b) => a.name.localeCompare(b.name));
     return map;
   }, [genres]);
 
-  /** Bands of each genre, most prominent first — the strata order. */
+  /** Bands placed directly on each genre, most prominent first. */
   const bandsByGenre = useMemo(() => {
     const map = new Map<string, Band[]>();
     for (const band of bands) {
@@ -165,138 +123,20 @@ export default function GraphPage() {
     return map;
   }, [bands, scriptFilter]);
 
-  const bandMetaById = useMemo(() => {
-    const map = new Map<string, BandMeta>();
-    for (const [genreId, list] of bandsByGenre) {
-      const genre = genreById.get(genreId);
-      const level = genre ? levelOf(genre, genreById) : 1;
-      const base = SHAFT_BASE_DEPTH + (level - 1) * METERS_PER_LEVEL;
-      list.forEach((band, rank) => {
-        map.set(band.id, {
-          rank,
-          ofTotal: list.length,
-          tier: tierFor(rank, list.length, band.popularity),
-          depth: base + (rank + 1) * METERS_PER_ARTIFACT,
-          serial: serialFor(band.musicbrainz_id),
-        });
-      });
-    }
-    return map;
-  }, [bandsByGenre, genreById]);
-
-  /** Recovered-count per genre, including everything below it in the tree. */
-  const genreStats = useMemo(() => {
-    const stats = new Map<string, { total: number; recovered: number }>();
-    function walk(genreId: string): { total: number; recovered: number } {
-      const cached = stats.get(genreId);
-      if (cached) return cached;
-      const own = bandsByGenre.get(genreId) ?? [];
-      let total = own.length;
-      let rec = own.filter((b) => recovered.has(b.id)).length;
-      for (const child of childrenByParent.get(genreId) ?? []) {
-        const sub = walk(child.id);
-        total += sub.total;
-        rec += sub.recovered;
-      }
-      const result = { total, recovered: rec };
-      stats.set(genreId, result);
-      return result;
+  /** Band count for a genre including everything below it in the tree. */
+  const totalBandsByGenre = useMemo(() => {
+    const totals = new Map<string, number>();
+    function walk(id: string): number {
+      const cached = totals.get(id);
+      if (cached !== undefined) return cached;
+      let total = (bandsByGenre.get(id) ?? []).length;
+      for (const child of childrenByParent.get(id) ?? []) total += walk(child.id);
+      totals.set(id, total);
+      return total;
     }
     for (const genre of genres) walk(genre.id);
-    return stats;
-  }, [genres, bandsByGenre, childrenByParent, recovered]);
-
-  const depthRecord = useMemo(() => {
-    let record = 0;
-    for (const id of recovered) {
-      const meta = bandMetaById.get(id);
-      if (meta && meta.depth > record) record = meta.depth;
-    }
-    return record;
-  }, [recovered, bandMetaById]);
-
-  const pushLedger = useCallback((text: string) => {
-    const id = ++ledgerIdRef.current;
-    setLedger((entries) => [...entries.slice(-3), { id, text }]);
-    setTimeout(() => {
-      setLedger((entries) => entries.filter((e) => e.id !== id));
-    }, 5000);
-  }, []);
-
-  // Initial load.
-  useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      try {
-        const supabase = createClient();
-        const [genresRes, bandsRes, userRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/genres`),
-          fetch(`${API_BASE_URL}/bands`),
-          supabase.auth.getUser(),
-        ]);
-        if (!genresRes.ok || !bandsRes.ok) {
-          throw new Error('failed to reach the archive backend');
-        }
-        const genresData: Genre[] = await genresRes.json();
-        const bandsData: Band[] = await bandsRes.json();
-        const user = userRes.data.user;
-
-        let exploredIds = new Set<string>();
-        let recoveredIds = new Set<string>();
-        if (user) {
-          const [exploredSet, recoveredRes] = await Promise.all([
-            fetchExploredGenres(user.id),
-            supabase.from('user_recovered_bands').select('band_id').eq('user_id', user.id),
-          ]);
-          exploredIds = exploredSet;
-          if (recoveredRes.error) {
-            console.warn('user_recovered_bands unavailable:', recoveredRes.error.message);
-          } else if (recoveredRes.data) {
-            recoveredIds = new Set(recoveredRes.data.map((r) => r.band_id as string));
-          }
-        }
-
-        if (cancelled) return;
-        userIdRef.current = user?.id ?? null;
-        setUserEmail(user?.email ?? null);
-        setGenres(genresData);
-        setBands(bandsData);
-        setExplored(exploredIds);
-        setRecovered(recoveredIds);
-        setReady(true);
-        setTimeout(() => setBooting(false), 1100);
-      } catch (err) {
-        if (!cancelled) setError((err as Error).message);
-      }
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const enterGenre = useCallback(
-    (genre: Genre, fromPath: Genre[]) => {
-      setDossier(null);
-      setAscending(false);
-      setView({ kind: 'shaft', path: [...fromPath, genre] });
-      if (!explored.has(genre.id)) {
-        setExplored((prev) => new Set(prev).add(genre.id));
-        pushLedger(`UNSEALED :: ${genre.name.toUpperCase()}`);
-        const userId = userIdRef.current;
-        if (userId) persistExploredGenre(userId, genre.id);
-      }
-    },
-    [explored, pushLedger]
-  );
-
-  const ascendTo = useCallback((path: Genre[]) => {
-    setDossier(null);
-    setAscending(true);
-    setView(path.length === 0 ? { kind: 'surface' } : { kind: 'shaft', path });
-  }, []);
+    return totals;
+  }, [genres, bandsByGenre, childrenByParent]);
 
   /** Ancestor chain from a top-level genre down to (and including) this one. */
   const pathTo = useCallback(
@@ -314,118 +154,55 @@ export default function GraphPage() {
     [genreById]
   );
 
-  const jumpToGenre = useCallback(
-    (genre: Genre) => {
-      setSearchOpen(false);
-      setSearchQuery('');
-      enterGenre(genre, pathTo(genre).slice(0, -1));
+  const current = genreId ? (genreById.get(genreId) ?? null) : null;
+  const path = useMemo(() => (current ? pathTo(current) : []), [current, pathTo]);
+
+  const goToGenre = useCallback(
+    (id: string | null) => {
+      router.push(id ? `/graph?genre=${id}` : '/graph');
     },
-    [enterGenre, pathTo]
+    [router]
   );
 
-  const jumpToBand = useCallback(
-    (band: Band) => {
-      const genre = band.genre_id ? genreById.get(band.genre_id) : null;
-      if (!genre) return;
-      setSearchOpen(false);
-      setSearchQuery('');
-      enterGenre(genre, pathTo(genre).slice(0, -1));
-      setHighlighted(band.id);
-      setTimeout(() => {
-        document
-          .getElementById(`artifact-${band.id}`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 650);
-      setTimeout(() => setHighlighted(null), 3200);
-    },
-    [enterGenre, genreById, pathTo]
-  );
-
-  // Cmd+K or "/" opens search; Escape closes search, then dossier.
+  // Record what the signed-in user has opened. Personalization signal only —
+  // nothing in this file reads it back to decide what to render.
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      const inInput = (e.target as HTMLElement)?.tagName === 'INPUT';
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen((open) => !open);
-      } else if (e.key === '/' && !inInput) {
-        e.preventDefault();
-        setSearchOpen(true);
-      } else if (e.key === 'Escape') {
-        setSearchOpen(false);
-        setDossier(null);
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    if (!genreId || !userId || exploredRef.current.has(genreId)) return;
+    exploredRef.current.add(genreId);
+    persistExploredGenre(userId, genreId);
+  }, [genreId, userId]);
 
-  useEffect(() => {
-    if (searchOpen) searchInputRef.current?.focus();
-  }, [searchOpen]);
-
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (q.length < 2) return { genres: [], bands: [] };
-    return {
-      genres: genres.filter((g) => g.name.toLowerCase().includes(q)).slice(0, 6),
-      bands: bands
-        .filter((b) => hasConfidentGenre(b) && b.name.toLowerCase().includes(q))
-        .slice(0, 8),
-    };
-  }, [searchQuery, genres, bands]);
-
-  const recoverBand = useCallback(
-    (band: Band) => {
-      const meta = bandMetaById.get(band.id);
-      setRecovered((prev) => new Set(prev).add(band.id));
-      setJustRecovered((prev) => new Set(prev).add(band.id));
-      setTimeout(() => {
-        setJustRecovered((prev) => {
-          const next = new Set(prev);
-          next.delete(band.id);
-          return next;
+  const openDetail = useCallback(
+    (name: string, musicbrainzId: string, genrePath: string[] = []) => {
+      setDetail({ name, musicbrainzId, genrePath, data: 'loading' });
+      fetch(`${API_BASE_URL}/bands/${musicbrainzId}/dossier`)
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))))
+        .then((data: Dossier) => {
+          setDetail((cur) =>
+            cur && cur.musicbrainzId === musicbrainzId ? { ...cur, data } : cur
+          );
+        })
+        .catch(() => {
+          setDetail((cur) =>
+            cur && cur.musicbrainzId === musicbrainzId ? { ...cur, data: 'error' } : cur
+          );
         });
-      }, 1200);
-      pushLedger(
-        `RECOVERED :: ${band.name.toUpperCase()} — ${meta?.tier ?? 'UNKNOWN'}, -${meta?.depth ?? '?'}m`
-      );
-      const userId = userIdRef.current;
-      if (userId) {
-        const supabase = createClient();
-        supabase
-          .from('user_recovered_bands')
-          .insert({ user_id: userId, band_id: band.id })
-          .then(({ error: insertError }) => {
-            if (insertError) console.error('recover insert failed:', insertError.message);
-          });
-      }
     },
-    [bandMetaById, pushLedger]
+    []
   );
 
-  const openDossier = useCallback((band: Band) => {
-    setDossier({ band, data: 'loading' });
-    fetch(`${API_BASE_URL}/bands/${band.musicbrainz_id}/dossier`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))))
-      .then((data: Dossier) => {
-        setDossier((current) =>
-          current && current.band.id === band.id ? { band, data } : current
-        );
-      })
-      .catch(() => {
-        setDossier((current) =>
-          current && current.band.id === band.id ? { band, data: 'error' } : current
-        );
-      });
-  }, []);
-
-  const openDossierByMbid = useCallback(
+  const openDetailByMbid = useCallback(
     (mbid: string) => {
       const band = bands.find((b) => b.musicbrainz_id === mbid);
-      if (band) openDossier(band);
+      const genre = band?.genre_id ? genreById.get(band.genre_id) : null;
+      openDetail(band?.name ?? 'Unknown', mbid, genre ? pathTo(genre).map((g) => g.name) : []);
     },
-    [bands, openDossier]
+    [bands, genreById, openDetail, pathTo]
+  );
+
+  const detailTrivia = useMemo(
+    () => bands.find((b) => b.musicbrainz_id === detail?.musicbrainzId)?.trivia,
+    [bands, detail]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -434,441 +211,272 @@ export default function GraphPage() {
     router.push('/login');
   }, [router]);
 
-  // Depth gauge follows shaft scroll without re-rendering React.
-  const handleShaftScroll = useCallback(() => {
-    const el = scrollRef.current;
-    const needle = gaugeNeedleRef.current;
-    const label = gaugeLabelRef.current;
-    if (!el || !needle || !label || view.kind !== 'shaft') return;
-    const genre = view.path[view.path.length - 1];
-    const list = bandsByGenre.get(genre.id) ?? [];
-    const level = view.path.length;
-    const base = SHAFT_BASE_DEPTH + (level - 1) * METERS_PER_LEVEL;
-    const maxDepth = base + (list.length + 1) * METERS_PER_ARTIFACT;
-    const progress = el.scrollHeight > el.clientHeight
-      ? el.scrollTop / (el.scrollHeight - el.clientHeight)
-      : 0;
-    const depth = Math.round(base + progress * (maxDepth - base));
-    needle.style.top = `${8 + progress * 84}%`;
-    label.textContent = `-${depth}m`;
-  }, [view, bandsByGenre]);
-
+  // Scroll a deep-linked band (arriving from /discover) into view.
   useEffect(() => {
-    handleShaftScroll();
-  }, [handleShaftScroll]);
+    if (!focusBandId || !ready) return;
+    const timer = setTimeout(() => {
+      document
+        .getElementById(`band-${focusBandId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [focusBandId, ready, genreId]);
 
-  // ---- render helpers ----
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return null;
+    return {
+      genres: genres.filter((g) => g.name.toLowerCase().includes(q)).slice(0, 8),
+      bands: bands
+        .filter((b) => hasConfidentGenre(b) && b.name.toLowerCase().includes(q))
+        .slice(0, 8),
+    };
+  }, [query, genres, bands]);
 
-  const topLevel = useMemo(
-    () => genres.filter((g) => g.parent_genre_id === null),
-    [genres]
-  );
-
-  const totalRecoverable = bands.length;
-
-  function renderHud() {
+  if (error) {
     return (
-      <header className="pointer-events-none fixed left-0 right-0 top-0 z-30 flex items-baseline justify-between border-b border-steel bg-void/85 px-6 py-3 backdrop-blur-sm">
+      <div className="relative flex h-screen w-screen items-center justify-center bg-void px-6 text-center">
+        <p className="font-mono text-sm text-ember">
+          BACKEND UNREACHABLE :: {error} — is the backend running at {API_BASE_URL}?
+        </p>
+        <div className="film-grain" />
+        <div className="page-vignette" />
+      </div>
+    );
+  }
+
+  const childGenres = current ? (childrenByParent.get(current.id) ?? []) : [];
+  const currentBands = current ? (bandsByGenre.get(current.id) ?? []) : [];
+
+  function renderGenreCard(genre: Genre) {
+    const subs = childrenByParent.get(genre.id) ?? [];
+    const total = totalBandsByGenre.get(genre.id) ?? 0;
+    return (
+      <button
+        key={genre.id}
+        type="button"
+        onClick={() => goToGenre(genre.id)}
+        className="foil flex flex-col justify-between gap-6 border border-steel bg-gradient-to-b from-slab to-void p-4 text-left transition-transform duration-300 hover:-translate-y-1 hover:border-brass-dim"
+      >
+        <span className="engraved font-display text-xl uppercase leading-tight">{genre.name}</span>
+        <span className="font-mono text-[10px] text-bone/40">
+          {subs.length > 0 && <>{plural(subs.length, 'subgenre', 'subgenres')} · </>}
+          {plural(total, 'band', 'bands')}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="relative min-h-screen w-screen bg-void text-bone">
+      <header className="sticky top-0 z-30 flex flex-wrap items-baseline justify-between gap-2 border-b border-steel bg-void/85 px-6 py-3 backdrop-blur-sm">
         <div className="flex items-baseline gap-4">
-          <button
-            type="button"
-            onClick={() => ascendTo([])}
-            className="pointer-events-auto font-display text-xl tracking-[0.2em] text-bone hover:text-brass"
-          >
+          <Link href="/graph" className="font-display text-xl tracking-[0.2em] text-bone hover:text-brass">
             GENRE//NET
-          </button>
-          {view.kind === 'shaft' && (
-            <nav className="pointer-events-auto font-mono text-xs text-bone/50">
-              <button type="button" onClick={() => ascendTo([])} className="hover:text-brass">
-                SURFACE
-              </button>
-              {view.path.map((genre, i) => (
-                <span key={genre.id}>
-                  {' / '}
-                  <button
-                    type="button"
-                    onClick={() => ascendTo(view.path.slice(0, i + 1))}
-                    className={i === view.path.length - 1 ? 'text-brass' : 'hover:text-brass'}
-                  >
-                    {genre.name.toUpperCase()}
-                  </button>
-                </span>
-              ))}
-            </nav>
-          )}
+          </Link>
+          <span className="font-mono text-[10px] tracking-[0.3em] text-brass/70">CATALOG</span>
         </div>
         <div className="flex items-baseline gap-5 font-mono text-xs text-bone/60">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="pointer-events-auto text-bone/40 hover:text-brass"
-          >
-            [ search ⌘K ]
-          </button>
+          <Link href="/discover" className="text-bone/40 hover:text-brass">
+            [ DISCOVER ]
+          </Link>
           <button
             type="button"
             onClick={() => setScriptFilter((f) => (f === 'all' ? 'latin_only' : 'all'))}
-            className="pointer-events-auto text-bone/40 hover:text-brass"
-            title="Display toggle only — never removes artifacts from the archive"
+            className="text-bone/40 hover:text-brass"
+            title="Display toggle only — never removes bands from the catalog"
           >
             [ script: {scriptFilter === 'all' ? 'all' : 'latin only'} ]
           </button>
-          <span>
-            RECOVERED <span className="text-brass">{recovered.size}</span>/{totalRecoverable}
-          </span>
-          <span>
-            DEPTH RECORD <span className="text-brass">-{depthRecord}m</span>
-          </span>
           {userEmail && (
             <>
               <span className="hidden text-bone/35 md:inline">{userEmail}</span>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="pointer-events-auto text-bone/40 hover:text-brass"
-              >
+              <button type="button" onClick={handleSignOut} className="text-bone/40 hover:text-brass">
                 [ sign out ]
               </button>
             </>
           )}
         </div>
       </header>
-    );
-  }
 
-  function renderSurface() {
-    return (
-      <div key="surface" className={`${ascending ? 'view-ascend' : 'view-descend'} mx-auto max-w-6xl px-6 pb-24 pt-28`}>
-        <p className="mb-2 font-mono text-xs tracking-[0.35em] text-bone/40">
-          THE ARCHIVE // {genres.length} SECTORS · {totalRecoverable} ARTIFACTS
-        </p>
-        <h1 className="mb-10 font-display text-4xl tracking-wide text-bone/90">
-          EVERYTHING YOU&apos;VE EVER FOUND, AND EVERYTHING YOU HAVEN&apos;T.
-        </h1>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          {topLevel.map((genre) => {
-            const stats = genreStats.get(genre.id) ?? { total: 0, recovered: 0 };
-            const unsealed = explored.has(genre.id);
-            const pct = stats.total > 0 ? (stats.recovered / stats.total) * 100 : 0;
-            return (
-              <button
-                key={genre.id}
-                type="button"
-                onClick={() => enterGenre(genre, [])}
-                className="foil group relative flex aspect-[3/4] flex-col justify-between border border-steel bg-gradient-to-b from-slab to-void p-4 text-left transition-transform duration-300 hover:-translate-y-1 hover:border-brass-dim"
-              >
-                <span className="font-mono text-[10px] tracking-widest text-bone/30">
-                  {unsealed ? 'UNSEALED' : 'SEALED'}
-                </span>
-                <span className="engraved font-display text-2xl uppercase leading-tight">
-                  {genre.name}
-                </span>
-                <span className="block">
-                  <span className="mb-1 block font-mono text-[10px] text-bone/40">
-                    {stats.recovered}/{stats.total} RECOVERED
-                  </span>
-                  <span className="block h-px w-full bg-steel">
-                    <span
-                      className="block h-px bg-brass transition-all duration-700"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
+      <main className="mx-auto max-w-5xl px-6 pb-24 pt-10">
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="filter genres and bands by name…"
+          className="mb-8 w-full border border-steel bg-slab px-4 py-2.5 font-mono text-sm text-bone placeholder-bone/25 outline-none focus:border-brass-dim"
+        />
 
-  function renderArtifact(band: Band) {
-    const meta = bandMetaById.get(band.id);
-    const isRecovered = recovered.has(band.id);
-    const excavating = justRecovered.has(band.id);
-    const tier = meta?.tier ?? 'LOST';
-
-    return (
-      <div id={`artifact-${band.id}`} className="flex items-center gap-4">
-        <span className="w-16 shrink-0 text-right font-mono text-[10px] text-bone/30">
-          -{meta?.depth}m
-        </span>
-        <button
-          type="button"
-          onClick={() => (isRecovered ? openDossier(band) : recoverBand(band))}
-          className={`foil relative w-full max-w-md border p-4 text-left transition-colors ${
-            excavating ? 'excavating' : ''
-          } ${highlighted === band.id ? 'ring-1 ring-brass shadow-[0_0_24px_rgba(201,162,39,0.35)]' : ''} ${
-            isRecovered
-              ? 'border-steel bg-gradient-to-b from-slab to-void hover:border-brass-dim'
-              : 'border-steel/60 bg-void hover:border-bone/25'
-          }`}
-        >
-          {!isRecovered && !excavating && (
-            <div className="rubble-cover pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(135deg,#0b0908_0px,#0b0908_6px,#100d0a_6px,#100d0a_12px)] opacity-60" />
-          )}
-          <div className="relative">
-            <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
-              <span className="text-bone/35">{meta?.serial}</span>
-              <span className={`border px-1.5 py-0.5 tracking-widest ${TIER_STYLE[tier]}`}>
-                {tier}
-              </span>
-            </div>
-            {isRecovered ? (
+        {matches && (
+          <div className="mb-10 border border-steel bg-slab/60 p-4">
+            {matches.genres.length === 0 && matches.bands.length === 0 && (
+              <p className="font-mono text-xs text-bone/40">Nothing matches that name.</p>
+            )}
+            {matches.genres.length > 0 && (
               <>
-                <div className="font-display text-lg uppercase tracking-wide text-bone/90">
-                  {band.name}
-                  <RomanizedName band={band} />
-                </div>
-                <div className="mt-1 font-mono text-[10px] text-bone/40">
-                  {band.country ?? 'ORIGIN UNKNOWN'} · №{(meta?.rank ?? 0) + 1} OF {meta?.ofTotal}
+                <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">GENRES</p>
+                <div className="mb-4 flex flex-wrap gap-1.5">
+                  {matches.genres.map((genre) => (
+                    <button
+                      key={genre.id}
+                      type="button"
+                      onClick={() => {
+                        setQuery('');
+                        goToGenre(genre.id);
+                      }}
+                      className="border border-steel px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-bone/60 hover:border-brass-dim hover:text-brass"
+                    >
+                      {genre.name}
+                    </button>
+                  ))}
                 </div>
               </>
-            ) : (
+            )}
+            {matches.bands.length > 0 && (
               <>
-                <div className="select-none font-display text-lg tracking-wide text-bone/25">
-                  {redact(band.name)}
-                </div>
-                <div className="mt-1 font-mono text-[10px] text-bone/25">
-                  UNRECOVERED SPECIMEN — DIG TO EXTRACT
+                <p className="mb-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">BANDS</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {matches.bands.map((band) => (
+                    <button
+                      key={band.id}
+                      type="button"
+                      onClick={() => {
+                        setQuery('');
+                        router.push(`/graph?genre=${band.genre_id}&band=${band.id}`);
+                      }}
+                      className="border border-steel px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-bone/60 hover:border-brass-dim hover:text-brass"
+                    >
+                      {band.name}
+                    </button>
+                  ))}
                 </div>
               </>
             )}
           </div>
-        </button>
-      </div>
-    );
-  }
+        )}
 
-  function renderShaft(path: Genre[]) {
-    const genre = path[path.length - 1];
-    const list = bandsByGenre.get(genre.id) ?? [];
-    const children = childrenByParent.get(genre.id) ?? [];
-    const rows = buildShaftRows(list, children);
-    const stats = genreStats.get(genre.id) ?? { total: 0, recovered: 0 };
+        {!current && (
+          <>
+            <p className="mb-2 font-mono text-xs tracking-[0.35em] text-bone/40">
+              {ready ? `${genres.length} GENRES · ${bands.length} BANDS` : 'LOADING CATALOG'}
+            </p>
+            <h1 className="mb-8 font-display text-3xl uppercase tracking-wide text-bone/90">
+              Browse the catalog.
+            </h1>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {topLevel.map(renderGenreCard)}
+            </div>
+          </>
+        )}
 
-    return (
-      <div key={path.map((g) => g.id).join('/')} className={ascending ? 'view-ascend' : 'view-descend'}>
-        <div className="mx-auto max-w-3xl px-6 pb-40 pt-28">
-          <p className="mb-1 font-mono text-xs tracking-[0.35em] text-bone/40">
-            STRATUM {path.length} · {stats.recovered}/{stats.total} RECOVERED IN SECTOR
-          </p>
-          <h2 className="engraved mb-2 font-display text-5xl uppercase">{genre.name}</h2>
-          <p className="mb-12 font-mono text-xs text-bone/40">
-            {list.length} artifacts embedded below · {children.length} deeper galleries · most
-            prominent near the surface — the deeper you dig, the rarer it gets.
-          </p>
+        {current && (
+          <>
+            <nav className="mb-3 flex flex-wrap items-center gap-1 font-mono text-xs text-bone/50">
+              <button type="button" onClick={() => goToGenre(null)} className="hover:text-brass">
+                ALL GENRES
+              </button>
+              {path.map((genre, i) => (
+                <span key={genre.id} className="flex items-center gap-1">
+                  <span className="text-bone/25">/</span>
+                  <button
+                    type="button"
+                    onClick={() => goToGenre(genre.id)}
+                    className={i === path.length - 1 ? 'text-brass' : 'hover:text-brass'}
+                  >
+                    {genre.name.toUpperCase()}
+                  </button>
+                </span>
+              ))}
+            </nav>
 
-          <div className="relative flex flex-col gap-4 border-l border-steel pl-6">
-            {rows.map((row) =>
-              row.kind === 'band' ? (
-                <div key={row.band.id}>{renderArtifact(row.band)}</div>
+            <h1 className="engraved mb-2 font-display text-4xl uppercase">{current.name}</h1>
+            <div className="mb-8 flex flex-wrap items-center gap-3">
+              <p className="font-mono text-xs text-bone/40">
+                {plural(totalBandsByGenre.get(current.id) ?? 0, 'band', 'bands')}
+                {childGenres.length > 0 && ` · ${plural(childGenres.length, 'subgenre', 'subgenres')}`}
+              </p>
+              <Link
+                href={`/discover?genre=${current.id}`}
+                className="border border-brass-dim/60 px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-brass/80 transition-colors hover:border-brass hover:text-brass"
+              >
+                Search within {current.name}
+              </Link>
+            </div>
+
+            {childGenres.length > 0 && (
+              <div className="mb-12">
+                <p className="mb-3 font-mono text-[10px] tracking-[0.3em] text-bone/35">
+                  SUBGENRES
+                </p>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {childGenres.map(renderGenreCard)}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <p className="mb-3 font-mono text-[10px] tracking-[0.3em] text-bone/35">
+                {currentBands.length > 0
+                  ? `BANDS IN ${current.name.toUpperCase()} · ${currentBands.length}`
+                  : 'BANDS'}
+              </p>
+              {currentBands.length === 0 ? (
+                <p className="font-mono text-xs text-bone/40">
+                  {childGenres.length > 0
+                    ? 'No bands are filed directly under this genre — try one of the subgenres above.'
+                    : 'No bands are filed under this genre yet.'}
+                </p>
               ) : (
-                <button
-                  key={`portal-${row.genre.id}`}
-                  type="button"
-                  onClick={() => enterGenre(row.genre, path)}
-                  className="group my-3 flex w-full max-w-md items-center gap-3 border border-brass-dim/60 bg-gradient-to-r from-slab to-void px-4 py-3 text-left transition-colors hover:border-brass"
-                >
-                  <span className="font-mono text-lg text-brass transition-transform duration-300 group-hover:translate-y-0.5">
-                    ↓
-                  </span>
-                  <span>
-                    <span className="block font-display text-sm uppercase tracking-widest text-brass">
-                      GALLERY :: {row.genre.name}
-                    </span>
-                    <span className="font-mono text-[10px] text-bone/40">
-                      {(genreStats.get(row.genre.id) ?? { total: 0 }).total} artifacts ·{' '}
-                      {(childrenByParent.get(row.genre.id) ?? []).length} sub-galleries ·{' '}
-                      {explored.has(row.genre.id) ? 'unsealed' : 'sealed'}
-                    </span>
-                  </span>
-                </button>
-              )
-            )}
-            <div className="mt-8 font-mono text-xs tracking-[0.3em] text-bone/25">
-              {children.length > 0
-                ? '⟶ BEDROCK. DEEPER CUTS LIE THROUGH THE GALLERIES ABOVE.'
-                : '⟶ BEDROCK REACHED. THIS VEIN IS FULLY MAPPED.'}
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {currentBands.map((band) => (
+                    <BandCard
+                      key={band.id}
+                      result={bandToResult(
+                        band,
+                        path.map((g) => g.name)
+                      )}
+                      queryText={`catalog:${current.name}`}
+                      userId={userId}
+                      onOpenDossier={(name, mbid) =>
+                        openDetail(
+                          name,
+                          mbid,
+                          path.map((g) => g.name)
+                        )
+                      }
+                      highlighted={focusBandId === band.id}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+          </>
+        )}
+      </main>
 
-  function renderDossier() {
-    if (!dossier) return null;
-    const { band, data } = dossier;
-    const meta = bandMetaById.get(band.id);
-    return (
-      <BandDossierPanel
-        bandName={band.name}
-        meta={meta ? { serial: meta.serial, tier: meta.tier, depth: meta.depth } : null}
-        data={data}
-        trivia={band.trivia}
-        musicbrainzId={band.musicbrainz_id}
-        onClose={() => setDossier(null)}
-        onSelectSimilar={openDossierByMbid}
-      />
-    );
-  }
-
-  function renderSearch() {
-    if (!searchOpen) return null;
-    return (
-      <div
-        className="fixed inset-0 z-50 flex items-start justify-center bg-void/80 pt-32 backdrop-blur-sm"
-        onClick={() => setSearchOpen(false)}
-      >
-        <div
-          className="w-full max-w-lg border border-steel bg-slab"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="search the archive — artist or sector…"
-            className="w-full border-b border-steel bg-transparent px-4 py-3 font-mono text-sm text-bone placeholder-bone/25 outline-none"
-          />
-          <div className="max-h-96 overflow-y-auto p-2">
-            {searchResults.genres.length === 0 && searchResults.bands.length === 0 && (
-              <p className="px-2 py-3 font-mono text-xs text-bone/30">
-                {searchQuery.trim().length < 2
-                  ? 'type at least two characters.'
-                  : 'nothing in the archive matches.'}
-              </p>
-            )}
-            {searchResults.genres.length > 0 && (
-              <p className="px-2 pb-1 pt-2 font-mono text-[10px] tracking-[0.3em] text-bone/35">
-                SECTORS
-              </p>
-            )}
-            {searchResults.genres.map((genre) => (
-              <button
-                key={genre.id}
-                type="button"
-                onClick={() => jumpToGenre(genre)}
-                className="flex w-full items-baseline justify-between px-2 py-1.5 text-left hover:bg-void"
-              >
-                <span className="font-display text-sm uppercase tracking-wider text-bone/90">
-                  {genre.name}
-                </span>
-                <span className="font-mono text-[10px] text-bone/35">
-                  {pathTo(genre)
-                    .slice(0, -1)
-                    .map((g) => g.name.toUpperCase())
-                    .join(' / ') || 'SURFACE'}
-                </span>
-              </button>
-            ))}
-            {searchResults.bands.length > 0 && (
-              <p className="px-2 pb-1 pt-3 font-mono text-[10px] tracking-[0.3em] text-bone/35">
-                ARTIFACTS
-              </p>
-            )}
-            {searchResults.bands.map((band) => {
-              const meta = bandMetaById.get(band.id);
-              const genre = band.genre_id ? genreById.get(band.genre_id) : null;
-              return (
-                <button
-                  key={band.id}
-                  type="button"
-                  onClick={() => jumpToBand(band)}
-                  className="flex w-full items-baseline justify-between px-2 py-1.5 text-left hover:bg-void"
-                >
-                  <span className="font-display text-sm uppercase tracking-wider text-bone/90">
-                    {band.name}
-                    {!recovered.has(band.id) && (
-                      <span className="ml-2 font-mono text-[9px] text-bone/30">UNRECOVERED</span>
-                    )}
-                  </span>
-                  <span className="font-mono text-[10px] text-bone/35">
-                    {genre?.name.toUpperCase()} · -{meta?.depth}m
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ---- top-level render ----
-
-  if (error) {
-    return (
-      <div className="relative flex h-screen w-screen items-center justify-center bg-void px-6 text-center">
-        <p className="font-mono text-sm text-ember">
-          ARCHIVE UNREACHABLE :: {error} — is the backend running at {API_BASE_URL}?
-        </p>
-        <div className="archive-grain" />
-        <div className="archive-vignette" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative h-screen w-screen overflow-hidden bg-void text-bone">
-      {renderHud()}
-
-      {/* Depth gauge, shaft views only */}
-      {view.kind === 'shaft' && (
-        <div className="pointer-events-none fixed bottom-8 left-4 top-24 z-20 hidden w-10 md:block">
-          <div className="absolute bottom-0 left-1/2 top-0 w-px bg-steel" />
-          <div
-            ref={gaugeNeedleRef}
-            className="absolute left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border border-brass bg-void"
-            style={{ top: '8%' }}
-          />
-          <div
-            ref={gaugeLabelRef}
-            className="absolute bottom-[-4px] left-1/2 -translate-x-1/2 font-mono text-[10px] text-brass"
-          >
-            -0m
-          </div>
-        </div>
+      {detail && (
+        <BandDetailPanel
+          bandName={detail.name}
+          genrePath={detail.genrePath}
+          data={detail.data}
+          trivia={detailTrivia}
+          musicbrainzId={detail.musicbrainzId}
+          onClose={() => setDetail(null)}
+          onSelectSimilar={openDetailByMbid}
+        />
       )}
 
-      <div
-        ref={scrollRef}
-        onScroll={handleShaftScroll}
-        className="h-full overflow-y-auto"
-      >
-        {ready && (view.kind === 'surface' ? renderSurface() : renderShaft(view.path))}
-      </div>
-
-      {/* Ledger feed */}
-      <div className="pointer-events-none fixed bottom-4 left-4 z-30 flex flex-col gap-1 font-mono text-[11px] text-brass/90 md:left-16">
-        {ledger.map((entry) => (
-          <div key={entry.id}>{entry.text}</div>
-        ))}
-      </div>
-
-      {renderDossier()}
-      {renderSearch()}
-
-      {/* Boot: brief, heavy, no theatrics */}
-      {booting && (
-        <div
-          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-void transition-opacity duration-500 ${
-            ready ? 'opacity-100' : 'opacity-100'
-          }`}
-        >
-          <div className="font-display text-3xl tracking-[0.3em] text-bone">GENRE//NET</div>
-          <div className="mt-3 font-mono text-xs tracking-[0.3em] text-bone/40">
-            {ready
-              ? `INDEXING ARCHIVE :: ${genres.length} SECTORS · ${bands.length} ARTIFACTS`
-              : 'OPENING THE ARCHIVE'}
-          </div>
-        </div>
-      )}
-
-      <div className="archive-grain z-40" />
-      <div className="archive-vignette z-40" />
+      <div className="film-grain z-40" />
+      <div className="page-vignette z-40" />
     </div>
+  );
+}
+
+export default function GraphPage() {
+  return (
+    <Suspense fallback={null}>
+      <GraphBrowser />
+    </Suspense>
   );
 }

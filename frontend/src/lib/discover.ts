@@ -4,7 +4,7 @@
 // writes user_explored_genres (RLS-scoped, fire-and-forget).
 
 import { createClient } from '@/utils/supabase/client';
-import { API_BASE_URL, type BandTrivia, type NameScript } from '@/lib/catalog';
+import { API_BASE_URL, type Band, type BandTrivia, type NameScript } from '@/lib/catalog';
 
 export type EraRange = { start_year: number | null; end_year: number | null } | null;
 
@@ -47,6 +47,34 @@ export type DiscoverResponse = {
   results: DiscoverResult[];
   schema_status: SchemaStatus;
 };
+
+/** Adapt a plain catalog `Band` row into the `DiscoverResult` shape the
+ * shared BandCard renders. Used by /graph and by /discover's genre browse —
+ * both show catalog rows rather than scored search hits, so `score` is 0 and
+ * the explanation is just the band's placement. */
+export function bandToResult(band: Band, genrePath: string[]): DiscoverResult {
+  const start = band.active_start_year ?? null;
+  const end = band.active_end_year ?? null;
+  return {
+    band_id: band.id,
+    name: band.name,
+    musicbrainz_id: band.musicbrainz_id,
+    country: band.country,
+    genre_id: band.genre_id,
+    genre_path: genrePath,
+    era: start === null && end === null ? null : { start, end },
+    region: band.region ?? null,
+    name_script: band.name_script ?? null,
+    descriptor_tags: band.descriptor_tags ?? [],
+    trivia: band.trivia,
+    popularity: band.popularity,
+    score: 0,
+    match_explanation:
+      genrePath.length > 0
+        ? `Filed under ${genrePath.join(' / ')}.`
+        : 'Not yet placed in the genre tree.',
+  };
+}
 
 export async function runDiscoverQuery(
   query: string,
