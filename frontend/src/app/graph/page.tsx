@@ -18,10 +18,8 @@ import { fetchExploredGenres, persistExploredGenre } from '@/lib/explored';
 import {
   API_BASE_URL,
   hasConfidentGenre,
-  passesScriptFilter,
   type Band,
   type Genre,
-  type ScriptFilter,
 } from '@/lib/catalog';
 import { bandToResult } from '@/lib/discover';
 import { BandCard } from '@/components/band-card';
@@ -56,9 +54,6 @@ function GraphBrowser() {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState('');
-  // Display-only toggle (docs/DECISIONS.md) — never a database filter, and
-  // always defaults to showing every script.
-  const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +107,6 @@ function GraphBrowser() {
     const map = new Map<string, Band[]>();
     for (const band of bands) {
       if (!band.genre_id || !hasConfidentGenre(band)) continue;
-      if (!passesScriptFilter(band.name_script, scriptFilter)) continue;
       const list = map.get(band.genre_id) ?? [];
       list.push(band);
       map.set(band.genre_id, list);
@@ -121,7 +115,7 @@ function GraphBrowser() {
       list.sort((a, b) => (b.popularity ?? -1) - (a.popularity ?? -1));
     }
     return map;
-  }, [bands, scriptFilter]);
+  }, [bands]);
 
   /** Band count for a genre including everything below it in the tree. */
   const totalBandsByGenre = useMemo(() => {
@@ -280,14 +274,6 @@ function GraphBrowser() {
           <Link href="/discover" className="text-bone/40 hover:text-brass">
             [ DISCOVER ]
           </Link>
-          <button
-            type="button"
-            onClick={() => setScriptFilter((f) => (f === 'all' ? 'latin_only' : 'all'))}
-            className="text-bone/40 hover:text-brass"
-            title="Display toggle only — never removes bands from the catalog"
-          >
-            [ script: {scriptFilter === 'all' ? 'all' : 'latin only'} ]
-          </button>
           {userEmail && (
             <>
               <span className="hidden text-bone/35 md:inline">{userEmail}</span>

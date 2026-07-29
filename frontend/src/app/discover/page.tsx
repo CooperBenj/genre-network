@@ -16,10 +16,8 @@ import { createClient } from '@/utils/supabase/client';
 import {
   API_BASE_URL,
   hasConfidentGenre,
-  passesScriptFilter,
   type Band,
   type Genre,
-  type ScriptFilter,
 } from '@/lib/catalog';
 import {
   runDiscoverQuery,
@@ -56,9 +54,6 @@ function DiscoverSearch() {
     genrePath: string[];
     data: Dossier | 'loading' | 'error';
   } | null>(null);
-  // Display-only toggle (docs/DECISIONS.md) — never a database filter, and
-  // always defaults to showing every script.
-  const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
   const [searchMode, setSearchMode] = useState<'description' | 'lyric'>('description');
   const [lyricResponse, setLyricResponse] = useState<LyricSearchResponse | null>(null);
 
@@ -283,10 +278,7 @@ function DiscoverSearch() {
     return response?.results ?? null;
   }, [browseGenre, browseResults, searchMode, lyricResponse, response]);
 
-  const displayResults = useMemo(
-    () => allResults?.filter((r) => passesScriptFilter(r.name_script, scriptFilter)) ?? null,
-    [allResults, scriptFilter]
-  );
+  const displayResults = allResults;
   const plan = searchMode === 'description' ? (response?.plan ?? null) : null;
 
   if (catalogError) {
@@ -372,24 +364,6 @@ function DiscoverSearch() {
             className="w-full border border-steel bg-slab px-4 py-3 font-mono text-sm text-bone placeholder-bone/25 outline-none focus:border-brass-dim"
           />
         </form>
-
-        <div className="mb-4 flex items-center gap-2 font-mono text-[10px] tracking-widest text-bone/40">
-          <span>SHOW:</span>
-          <button
-            type="button"
-            onClick={() => setScriptFilter('all')}
-            className={scriptFilter === 'all' ? 'text-brass' : 'text-bone/40 hover:text-brass'}
-          >
-            [ ALL SCRIPTS ]
-          </button>
-          <button
-            type="button"
-            onClick={() => setScriptFilter('latin_only')}
-            className={scriptFilter === 'latin_only' ? 'text-brass' : 'text-bone/40 hover:text-brass'}
-          >
-            [ LATIN SCRIPT ONLY ]
-          </button>
-        </div>
 
         {searching && <p className="cursor-blink font-mono text-xs text-bone/50">SEARCHING</p>}
         {searchError && (
@@ -502,16 +476,7 @@ function DiscoverSearch() {
           </div>
         )}
 
-        {displayResults && displayResults.length === 0 && allResults && allResults.length > 0 && (
-          <p className="font-mono text-xs text-bone/40">
-            {allResults.length} result{allResults.length === 1 ? '' : 's'} hidden by the LATIN
-            SCRIPT ONLY display filter — switch to ALL SCRIPTS above to see them.
-          </p>
-        )}
-        {displayResults &&
-          displayResults.length === 0 &&
-          (!allResults || allResults.length === 0) &&
-          searchMode === 'description' && (
+        {displayResults && displayResults.length === 0 && searchMode === 'description' && (
             <p className="font-mono text-xs text-bone/40">
               Nothing matched. Try naming a genre, era, place, or mood the catalog actually has
               data for.
