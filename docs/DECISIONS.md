@@ -294,3 +294,68 @@
   must not be cached. Worth noting as a pattern: the correct reasoning was
   already written down twenty lines away and still didn't get applied to the
   sibling case.
+
+## Removing the Latin-script-only toggle (July 2026)
+
+- **What it was.** `/discover` and `/graph` each carried a control letting
+  the user restrict results to Latin-script artist names ("SHOW: [ALL
+  SCRIPTS] [LATIN SCRIPT ONLY]"). It was added as an accessibility
+  affordance for readers who cannot parse CJK or Cyrillic names, defaulting
+  to showing everything.
+- **Why it went: it only ever subtracted, and nobody asked it to.** The
+  default was already "show all artists", so the toggle's entire function
+  was to hide part of the catalog. At this product's scale — one builder and
+  a small invited group — there was no evidence of anyone wanting that, and
+  it cost a control on both surfaces, a filter predicate, per-page filter
+  state, and a dedicated empty state ("N results hidden by the LATIN SCRIPT
+  ONLY display filter") that existed purely to explain the toggle to a user
+  who had confused themselves with it. That is a lot of surface area for a
+  feature whose best case is showing you less.
+- **What was kept, deliberately.** `bands.name_script` stays in the
+  database — no schema change, no data loss — and the inline romanization
+  stays: a non-Latin-script artist still displays its official MusicBrainz
+  romanized alias next to the native name, never replacing it. That is the
+  part of the original accessibility idea that actually helps, because it
+  *adds* information rather than removing artists. The column still earns
+  its place: it is what tells the UI which names are worth fetching a
+  romanization for. `GET /bands/{mbid}/romanization` is untouched.
+- **The distinction worth carrying forward:** helping someone read a name
+  is an accessibility feature; letting them filter those artists out is a
+  different thing wearing the same label. Only the first one survived.
+
+## MVP complete — project paused (July 2026)
+
+**Read this first if you are picking this project up cold.** Everything
+above is the historical record of how it got here, and it is long. This
+entry is the current state.
+
+- **The project reached MVP and is paused, not abandoned.** It works, it is
+  deployed, and there is no active roadmap. No further work is planned. A
+  future reader — human or AI — should treat docs/PRD.md and
+  docs/ARCHITECTURE.md as "here is what exists and works", not as a brief.
+- **What it is:** two connected surfaces over a 4,058-artist MusicBrainz
+  catalog. `/discover` does natural-language search (the AI decomposes the
+  query into a validated structured plan; code executes it) and lyric search
+  (official Genius API). `/graph` browses the genre tree as plain cards.
+  Both open the same band detail overlay — lineup, discography, related
+  artists, link-outs — and link into each other.
+- **Documentation was reset in this session to describe only what ships.**
+  Speculative and future-phase content was removed from PRD, ROADMAP,
+  ARCHITECTURE, DATA_DICTIONARY and API rather than left as aspirational
+  filler. This file is the deliberate exception: it keeps the full history,
+  including the things that were built and then cut, because the reasoning
+  is the point.
+- **Known gaps are documented, not hidden** (docs/PRD.md § Known
+  limitations). The two most consequential: the Wikidata trivia enrichment
+  and the descriptor-tag enrichment are both fully built and have both never
+  been run against the live database, so `bands.trivia` and
+  `bands.descriptor_tags` are empty for all 4,058 rows. The features
+  degrade cleanly — the trivia section just doesn't render, and mood terms
+  in a query contribute nothing — which is exactly why it went unnoticed
+  long enough to be worth writing down.
+- **The dataset is ~4,000 artists and that is a scope limitation, not a
+  bug.** Coverage came from MusicBrainz search results at seed time and
+  skews toward artists with strong MusicBrainz presence. Expanding it is
+  ingestion work nobody is currently doing.
+- **The standing git rule still applies:** commit to `develop` freely, never
+  merge to `main` without explicit human instruction.

@@ -1,133 +1,122 @@
 # Product Requirements: Genre Network
 
-## Product identity (current, July 2026)
-Genre Network is a niche, deep, information-rich destination for hardcore
-music obsessives — not a mass-market app, not a game, not a 3D world. It is
-the most complete, richly-detailed, intelligently-searchable catalog of
-artist and band information the product can build, with natural-language
-discovery (`/discover`) as the front door. It **complements** Spotify/Apple
-Music rather than competing with them on playback: this product answers
-"what should I be listening to and why does it fit what I asked for," then
-sends the user out to actually listen via existing link-out patterns — see
-Out of scope below, unchanged since v1: no audio playback or streaming
-embeds, ever, by design, not by current limitation.
+**Status: MVP complete, paused (July 2026).** This document describes what
+the product *is*, not what it might become. Everything below ships today.
+There is no active roadmap; see docs/ROADMAP.md.
 
-## Problem
-Mainstream music platforms flatten genre into broad, engagement-optimized categories, not discovery-oriented ones. There is no tool built for a fan who wants to deliberately explore genre lineage and build a visual record of their own taste over time.
+## What it is
 
-## Target user
-Hardcore music fans and genre-obsessives who find mainstream categorization reductive. Initial user set: builder plus a small invited group.
+Genre Network is a music discovery and reference tool for people who find
+mainstream genre categorisation too coarse — the kind of listener who wants
+to know that a band is Bay Area Thrash rather than "Rock", and who wants to
+find more like it.
 
-## Requirements (v1, historical — see "Product identity" above for current direction)
-1. User authentication and login.
-2. A genre network seeded with real artist/genre data, explorable by click and zoom.
-3. Per-user persistence of exploration path across sessions.
-4. Jump-to search to reach a specific genre or band directly.
-5. Customizable visuals (accent color, node size).
+It does not play music. It helps you decide what to listen to and explains
+why each result matched, then links out to Spotify, Apple Music, YouTube,
+Bandcamp and SoundCloud to actually play it. That is a deliberate product
+boundary, not a licensing limitation we intend to lift.
 
-## Core UX Principles (current, July 2026)
-- **Nothing in the catalog is hidden from the user.** Every genre that
-  exists is browsable immediately. The original fog-of-war model — the map
-  exists but only explored nodes are visible per user, with a
-  veteran-vs-new-user difference driven by exploration depth — was
-  **removed in July 2026**; see docs/DECISIONS.md for the reasoning. It
-  optimized for a progression mechanic in a product whose actual value is
-  the completeness of the catalog.
-- **Two connected surfaces, one product.** `/discover` (search) and
-  `/graph` (browsing) address the same catalog and link into each other in
-  both directions. A user should never hit a dead end on one and have to
-  start over on the other.
-- **Depth of information is the differentiator, not interface novelty.**
-  Every band reachable from either surface opens the same detail panel:
-  lineup, sourced facts, discography by type, related artists, link-outs.
-- **Sourced or absent.** Facts shown about a band trace to a specific
-  source claim (MusicBrainz, Wikidata). A fact we don't have is omitted,
-  never generated to fill space.
-- The genre ceiling being large is still a feature — the catalog is meant
-  to be vast — but vastness is now expressed as reachable breadth rather
-  than as darkness on a map.
+## Who it is for
 
-## Out of scope (v1)
-- Audio playback or streaming embeds — link-outs only.
-- Personalized recommendations beyond genre-tree traversal.
-- Real-time popularity/trending detection.
-- Public self-serve signup.
+Hardcore music fans and genre obsessives. In practice: the builder and a
+small invited group. It is not a mass-market product and was never scoped
+as one.
 
-## Success criteria
-Repeat usage (not one-time) by the builder and 2-3 invited users, each with a distinct saved exploration tree, demoable without failure.
+## What it does
 
-## Constraints
-- Solo build, part-time, ~12-17 week horizon.
-- No licensing for audio playback — metadata and link-outs only.
-- Budget: ~$25-60/month.
+**Search by description** (`/discover`). A free-text query — "gritty early
+80s UK punk", "mellow jazz from the 1950s" — is decomposed by the AI into a
+structured plan of genre, era, region and mood, constrained to vocabulary
+that actually exists in the database. That plan is then executed as a
+scored relational query. The plan is shown to the user, so the result set
+is auditable rather than a black box, and every result explains itself from
+the fields that matched.
 
-## Vision (v2+)
-**Post-MVP.** None of the following is required for v1 and none of it should shape v1 scope or timeline — captured here so direction isn't lost.
+**Search by lyric** (`/discover`, lyric mode). Paste a line of lyrics and
+the song and artist are identified via the official Genius API. If that
+artist is in the catalog, their full card and detail panel open; if not,
+the app says so plainly rather than pretending the search failed. No lyric
+text is ever fetched, stored or displayed.
 
-- A pre-built master genre map as the fixed backbone of the whole experience, rather than a map that grows organically per user from nothing.
-- Choice-driven journeys: different paths through the same genre node
-  surface different artists, not a fixed list. (Originally framed as an
-  extension of the fog-of-war mechanic, which no longer exists — the idea
-  survives, the gating it was attached to does not.)
-- Geographic filtering of the map — starting with a US pilot before expanding to other regions. **Delivered July 2026**, not as a map filter but as a structured dimension of `/discover` (`bands.region`, see docs/DATA_DICTIONARY.md) — a user can query "music from Japan" directly; a visual map-filter UI remains undone.
-- Era/time period filtering, letting a user explore the map bounded to a given decade or scene. **Delivered July 2026** the same way, via `/discover`'s `era_range` (`bands.active_start_year`/`active_end_year`) — "early 80s UK punk" resolves as a real filter, not a map slider.
-- Replay value: multiple distinct paths through the same node, so revisiting a genre with different prior choices yields a different experience.
+**Browse the catalog** (`/graph`). The genre tree as plain cards: 20
+top-level genres, then subgenres, then the bands filed under each. Nothing
+is gated or hidden — every genre is reachable immediately. Each level is a
+shareable URL.
 
-## Current interface: two connected surfaces
-`/discover` and `/graph` are both primary and are deliberately connected;
-`/explore` is gone. Four interface pivots happened in July 2026; this is
-the end state (full history in docs/ROADMAP.md, full reasoning for the
-`/explore` removal and the `/graph` simplification in docs/DECISIONS.md —
-recorded honestly there, not softened).
+**Band details.** Reachable from either surface, opening as an overlay that
+keeps your place rather than a page you navigate away to:
+- Formation and dissolution dates, origin
+- Full lineup with instruments and tenure, including former members
+- Discography split by type (studio album, EP, single, live, compilation)
+- Related artists computed from our own genre data, each with a stated
+  reason — never an external recommendation API, never an LLM guess
+- Direct links out to five streaming services
+- Sourced facts from Wikidata where present (see Known limitations)
 
-**`/discover` (primary).** A single free-text query ("gritty early 80s UK
-punk") decomposes into a structured, auditable plan — genre, era, region,
-mood — run as a real, parameterized, re-runnable query against relational
-data (core principle: LLM-as-query-planner, never LLM-as-oracle; full
-architecture in DECISIONS.md). This is the fastest path to a specific
-answer, which is what most discovery intent actually is, and it directly
-delivers the Vision-section "geographic filtering" and "era/time period
-filtering" items below. Every result carries the genre path, era, region,
-and descriptor tags that actually matched, plus a one-sentence explanation
-built from those fields, never freely-generated prose. A low-ceremony
-genre-pill browse fallback exists for users who'd rather not type a query.
-**Known gap:** query text is the only interaction surface for geography/era
-— there is no visual map-filter or timeline-slider UI.
+**Cross-navigation.** The two surfaces are connected: a `/discover` result
+links to that band's position in `/graph`, and a `/graph` genre links to
+`/discover` scoped to it.
 
-**`/graph` (catalog browsing).** Plain card browsing of the genre tree: the
-~20 top-level genres as cards, click one for its subgenres, click down to
-the bands inside. Bands render through the same card component `/discover`
-uses, and open the same detail panel. Every level is a shareable URL
-(`/graph?genre=<id>`), which is what `/discover`'s "view in catalog" links
-into.
+**Accounts.** Email/password auth via Supabase. Both surfaces require
+sign-in. Which genres a user has opened, and which results they clicked
+through to listen to, are recorded — as a personalisation signal for
+possible future use, not as anything that changes what is shown today.
 
-This replaced a "descent" interface in July 2026 — a scrollable shaft with
-a depth gauge in metres, bands as rubble-covered plates you clicked once to
-"recover" before you could read the name, and a rule that hid a genre until
-you had opened its parent. The excavation metaphor and the gating are both
-gone. Answering "what is actually in this catalog, and what does it sound
-like" needs neither.
+## The rules this product holds to
 
-**The two surfaces connect both ways.** From a `/discover` result, "view in
-catalog" opens that band's genre in `/graph` with the band highlighted.
-From a `/graph` genre, "search within this genre" opens `/discover` scoped
-to it. These are the two moments where a user predictably wants the other
-surface: after search narrows to one band they want its neighbourhood, and
-after browsing to a genre they want to filter inside it.
+These are the constraints that shaped it and are worth preserving in any
+future work:
 
-**`/explore` (removed).** A 3D first-person spatial field was built,
-technically verified (60fps at full catalog scale, real RLS/auth
-integration, real bug fixes), briefly made the primary interface, then
-**removed entirely** after direct user testing showed the spatial-navigation
-interaction model didn't serve this product's real users — people doing
-focused, information-dense discovery, not open-ended wandering through a
-space. Engineering quality was not a reason to keep it once testing
-disproved the interaction model; see docs/DECISIONS.md for the full,
-unsoftened reasoning.
+- **the AI plans queries; it never answers them.** The model decomposes
+  free text into a structured plan validated against real database
+  vocabulary. Code executes the query and scores the results. Nothing shown
+  to a user is generated prose about a band.
+- **Sourced or absent.** A fact about a band traces to a specific claim in
+  MusicBrainz or Wikidata. A fact we do not have is omitted, never
+  invented to fill space.
+- **Nothing in the catalog is hidden from the user.** No progression
+  mechanic, no fog of war, no gating.
+- **Link out, never play.** No audio playback or streaming embeds.
 
-## Next Phase (deferred post-MVP)
-Explicitly out of scope for v1 and not to shape v1 scope or timeline:
+## Dataset
 
-- **Real-time ingestion pipeline** — a scheduled/orchestrated pipeline (Airflow or Dagster) replacing today's manual, one-shot ingestion scripts.
-- **Multi-source enrichment** — pulling in Last.fm, Wikidata, and Reddit alongside MusicBrainz for richer band/genre metadata and cross-source resolution.
-- **Geographic/cultural genre positioning** — placing genres and subgenres on the map informed by regional/cultural origin, not just hierarchy (distinct from the Vision-section geographic *filtering* idea above; this is about map layout/positioning).
+4,058 artists across 661 genres (20 top-level, then subgenres and
+micro-genres), sourced from MusicBrainz. 3,951 artists have a genre
+placement; 3,924 have a region; 3,508 have activity dates.
+
+**~4,000 artists is a known scope limitation, not a defect.** Coverage
+comes from MusicBrainz search results at seed time, so it skews toward
+artists with a strong MusicBrainz presence and is not an exhaustive map of
+any genre. Broadening it would require further ingestion work, which is not
+planned.
+
+## Known limitations
+
+Stated plainly rather than framed as forthcoming work:
+
+- **Sourced trivia is built but has no data.**
+  `data/cleaning/enrich_band_trivia.py` and the `bands.trivia` column both
+  exist and work, but the enrichment pass has never been run against the
+  live database — 0 of 4,058 bands currently have trivia, so that section
+  simply does not appear in the detail panel.
+- **Descriptor tags are likewise empty.** The `descriptor_tags` column
+  exists and the query planner can filter on mood descriptors, but 0 bands
+  are tagged, so mood terms in a query currently contribute nothing to
+  scoring.
+- **Similar artists are only as good as the genre placement.** About 30% of
+  the catalog is filed directly on a bare top-level genre ("Rock", "Jazz"),
+  and for those artists related-artist results can only be broad. Bands
+  placed on a subgenre or micro-genre get much sharper results.
+- **Geography and era are query dimensions, not a visual interface.** You
+  can ask for "Japanese noise rock from the 90s"; there is no map or
+  timeline UI.
+- **`/discover`'s description mode requires AI provider API credit.** Without
+  it that mode returns a clean error. Lyric search and `/graph` are
+  unaffected.
+- **Lyric search requires a Genius API token.** Without it that mode
+  returns a clean 503; the rest of the app is unaffected.
+
+## Explicitly not part of this product
+
+Not "later" — not part of it: audio playback or streaming embeds; public
+self-serve signup; social features; real-time trending detection.
