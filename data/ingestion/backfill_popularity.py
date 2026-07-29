@@ -3,7 +3,7 @@
 Re-runs the seed-genre artist queries (data/ingestion/musicbrainz.py) and
 writes each artist's best (highest) search score to bands.popularity, matched
 by musicbrainz_id. Score is a prominence proxy (0-100) that drives the
-surface-to-deep placement of artifacts in the frontend descent view; the
+ordering of bands within a genre in the frontend; the
 deferred Last.fm/Wikidata enrichment (docs/PRD.md § Next Phase) is the
 planned upgrade to true listener-based popularity.
 

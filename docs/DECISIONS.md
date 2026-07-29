@@ -85,3 +85,212 @@
 - **Fix: RLS enabled, public `SELECT`, no write policy for any RLS-subject role** (`data/migrations/0004_public_table_rls.sql`). `genres` and `bands` are public catalog data — the fix is not to lock reads down (that would break the product), it's to close the write hole while keeping reads open, which is exactly what "RLS enabled + a `SELECT USING (true)` policy + no `INSERT`/`UPDATE`/`DELETE` policy" does: every role subject to RLS (`anon`, `authenticated`) can read everything and write nothing. The backend and every `data/ingestion/`/`data/cleaning/` script already write exclusively through the service-role key, which bypasses RLS entirely regardless of any policy — so this fix changes zero application behavior and closes a real hole simultaneously.
 - **Migration written idempotently on purpose, an improvement over 0001-0003's convention.** Earlier migrations in this project used bare `CREATE POLICY` (correct for a true run-once migration, but errors on accidental re-run). `0004` uses `DROP POLICY IF EXISTS` before each `CREATE POLICY`, and `ENABLE ROW LEVEL SECURITY` is already a no-op if RLS is already on — so the whole file is safe to paste into the SQL editor more than once, which matters more here than for earlier migrations since a security fix is exactly the kind of file a careful operator might want to re-run to double-check it took.
 - **Not yet applied to the live database at the time this was written** — same manual-SQL-editor-paste constraint as every other migration in this project (supabase-py/PostgREST has no DDL support). The live vulnerability window (RLS disabled on `genres`/`bands`) remains open in production until `data/migrations/0004_public_table_rls.sql` is run. This is the single most important actionable item attached to this change: unlike a missing enrichment column, an open write policy on public catalog tables is an active, exploitable exposure right now.
+
+## Removing the mining/excavation metaphor (July 2026)
+
+- **What it was, so a future reader knows what the removed code did.** The UI
+  was themed as an archaeological dig. Genres were "sealed" until you opened
+  them and then read "UNSEALED"; the header carried a running
+  "RECOVERED n/4058" counter and a "DEPTH RECORD -4820m" gauge; `/graph`'s
+  genre view was a "shaft" you scrolled down with a live depth needle in
+  metres; bands were "artifacts" at computed depths, rendered as plates under
+  a diagonal "rubble" crust that animated away when you clicked to "recover"
+  them, and whose names were redacted to `▮▮▮▮▮▮` until you did; each band
+  carried a fabricated catalogue serial (`GN-4417`) and a rarity tier
+  ("SURFACE CUT" / "DEEP CUT" / "BURIED" / "LOST") derived from popularity
+  rank; subgenres were "galleries", a genre with no children announced
+  "BEDROCK REACHED. THIS VEIN IS FULLY MAPPED."
+- **Why it went: it taxed the user without paying them back.** The metaphor
+  was consistently executed and, in isolation, good craft. But every piece of
+  it was a layer of translation between the user and what they actually came
+  for. "DEEP CUT, -1240m, GN-4417" is a costume worn by "reasonably obscure";
+  a reader has to decode it and gets no information they didn't already have
+  from the ordering. The product's stated identity (PRD, "Product identity")
+  is a *deep-information destination for hardcore music fans* — the thing
+  that makes it worth using is the density and sourcing of what it knows
+  about bands. Ornamenting the path to that information made the information
+  harder to reach, which is the opposite of the differentiator.
+- **The rarity tiers were also quietly dishonest.** "BURIED" and "LOST" were
+  computed from a band's rank within its genre by MusicBrainz search score —
+  a popularity proxy — and `LOST` was also what a band got when `popularity`
+  was simply `NULL`, i.e. when we had no data. So the interface asserted
+  "this is a lost artifact" in two very different situations, one of which
+  meant "we don't know anything about this." Presenting missing data as a
+  discovery of rarity is exactly the kind of invented claim the rest of this
+  project refuses to make (cf. the Wikidata trivia rule: sourced or absent).
+- **What was deliberately kept.** The dark visual language is untouched —
+  same palette, same Anton display face and JetBrains Mono, same foil sheen
+  on hover, same film grain and vignette. This was a copy and interaction
+  change, not a redesign, and the product still looks like itself. Two CSS
+  classes were renamed (`.archive-grain` → `.film-grain`,
+  `.archive-vignette` → `.page-vignette`) because they described the conceit
+  rather than the effect; the effects themselves are byte-identical.
+- **"Dossier" was kept as a word.** It's a neutral term for a detail record,
+  not part of the dig metaphor, and `GET /bands/{mbid}/dossier` keeps its
+  name — renaming a working endpoint would be a breaking API change for no
+  user-visible gain. The React component was renamed
+  (`band-dossier.tsx` → `band-detail.tsx`) and the panel's own copy is now
+  plain "BAND DETAILS", since that is user-facing where the URL is not.
+- **`user_recovered_bands` is now an orphan table and is deliberately left
+  in place.** The per-band "recovery" interaction that wrote to it no longer
+  exists, so nothing in the frontend reads or writes it. It is not dropped:
+  it holds real rows for real users, dropping it is irreversible, and it
+  costs nothing to keep. Documented as orphaned in DATA_DICTIONARY.md rather
+  than silently left to confuse the next reader.
+
+## Simplifying /graph: removing the fog-of-war gating (July 2026)
+
+- **The rule that was removed.** A genre's children were hidden until you had
+  opened the genre itself, per-user, persisted in `user_explored_genres`. A
+  new account saw ~20 top-level cards and nothing else; the other ~640
+  genres and most of the 4,058 bands were unreachable until clicked into,
+  one level at a time.
+- **Why removing it is right for this product specifically, not just
+  simpler.** Gating content is a good trade when the *act of uncovering* is
+  the value — that's a game loop, and the PRD's original "veteran vs new
+  user" principle was written in that frame. This product's value is the
+  catalog: how complete it is, how well-sourced, how quickly you can get from
+  a vague itch to a band worth hearing. Under that goal, a first-time visitor
+  being unable to see that Alternative Rock has 54 bands until they click is
+  pure cost. The mechanic was protecting an experience the product had
+  already decided it wasn't selling — the same conclusion, for the same
+  reason, that removed `/explore`.
+- **What was kept, and why it's worth keeping.** `user_explored_genres` is
+  still written on every genre open. The signal ("which corners of the
+  catalog does this user actually go to") is genuinely useful for future
+  personalization and costs one fire-and-forget insert. What changed is that
+  nothing reads it back to decide what to render — it is now purely an
+  observation, never a gate. In the code this shows up as the explored set
+  moving from React state to a ref: it can't influence a render, by
+  construction, not just by convention.
+- **Rejected: keeping the gate as an opt-in "explorer mode" toggle.** Two
+  code paths through the same view, twice the states to reason about and
+  test, to preserve a mechanic that testing had already argued against. If
+  the progression idea comes back it should come back as a deliberate
+  product bet with its own design, not as a flag hedging this decision.
+- **Also removed with it:** the depth gauge, the per-genre "n/m RECOVERED"
+  progress bars, the running recovered counter, the click-to-recover step
+  before a band's name was readable, and the shaft scroll layout. The genre
+  being viewed moved into the URL (`/graph?genre=<id>`), which is what makes
+  every level linkable — a precondition for the `/discover` integration
+  below. Net effect on `/graph`: 874 lines to ~500, with strictly more of
+  the catalog reachable.
+
+## Connecting /graph and /discover (July 2026)
+
+- **The problem: two apps over one database.** `/discover` and `/graph` read
+  the same tables, rendered bands with two different card designs, and had no
+  link between them beyond a header link that dropped you at the other
+  surface's root with all context lost. A user who searched "gritty early 80s
+  UK punk", found a band, and then wanted to know what else lived in that
+  corner of the catalog had to start over.
+- **Two integration points, chosen because they're where the user is already
+  asking the other question.** (1) From a `/discover` result card, "view in
+  catalog" → `/graph?genre=<id>&band=<id>`, which opens that genre's card
+  view scrolled to and highlighting that band. Search has just narrowed to
+  one thing; the natural next question is "what's around it." (2) From a
+  `/graph` genre, "search within this genre" → `/discover?genre=<id>`, which
+  pre-scopes the browse list. Browsing has just narrowed to a genre; the
+  natural next question is "filter inside this." Both directions were
+  verified end-to-end in a real browser, not just wired up.
+- **Rejected: a global persistent nav or a merged single surface.** The two
+  surfaces answer genuinely different questions ("find me something like X"
+  vs. "show me what exists"), and merging them would compromise both. Adding
+  chrome to every page to advertise the other one is a worse fix than putting
+  one link exactly where the intent arises.
+- **Scope lives in the URL, not in component state.** `/discover`'s browse
+  scope is read from `?genre=`, so arriving from `/graph` and clicking a
+  genre pill in place are the same code path rather than two that can drift.
+  It also makes any browse or catalog view a shareable link, which the
+  previous state-only implementation could not do.
+- **One card component, enforced structurally.** `/discover`'s result card
+  was extracted to `frontend/src/components/band-card.tsx` and `/graph` now
+  renders through it, with `bandToResult()` in `lib/discover.ts` adapting a
+  plain `bands` row into the same shape a scored search hit has. The point is
+  not line count — it's that a band cannot look like one thing in search and
+  a different thing in browse, because there is only one definition of what a
+  band card is.
+
+## The lyric-search bug: what it actually was (July 2026)
+
+- **The reported symptom was real; the diagnosis in the report was not.** The
+  bug was filed as "`POST /discover/lyrics` correctly identifies the song but
+  the frontend does not display the song title or the rich result card." The
+  rich-card path was in fact working: verified in headless Chromium, a lyric
+  fragment resolving to an artist in the catalog rendered the identified song
+  line *and* a full card with cover, genre path, era, region, match
+  explanation and listen links. Two different real problems were producing
+  the reported experience.
+- **Cause 1, environmental: `GENIUS_ACCESS_TOKEN` was missing from this
+  worktree's `backend/.env`.** The endpoint correctly returned `503` and the
+  UI correctly showed `SEARCH FAILED`, which from the outside is
+  indistinguishable from "the result doesn't render." Worth recording because
+  the *previous* session documented this token as an unresolved external
+  blocker; it has since been added to the main checkout's `.env` and simply
+  hadn't been copied across.
+- **Cause 2, a real UI defect on the not-in-catalog path.** When Genius
+  identified a song by an artist absent from our catalog, the identified song
+  appeared only as a dim one-line aside — and below it the page rendered the
+  *description*-search empty state: "Nothing matched. Try naming a genre,
+  era, place, or mood the archive actually has data for." The lyric search
+  had succeeded, and the page told the user it had failed, in copy that
+  didn't even apply to the search they ran. Fixed by making the identified
+  song the headline of the answer in both cases, explaining plainly that the
+  artist isn't in the catalog when they aren't, and offering to run a
+  description search for that artist instead of a dead end. The
+  description-search empty state no longer renders in lyric mode at all.
+- **A third defect surfaced while testing, in ranking rather than
+  rendering.** `/discover/lyrics` took Genius's top hit unconditionally.
+  Genius ranks partly on song *title*, so "is this the real life" returns a
+  band called Emery (who have a song by that literal name) above Queen's
+  "Bohemian Rhapsody". For a catalog product the more useful answer is the
+  highest-ranked hit whose artist we actually hold, since only that can open
+  a real band page; `_pick_hit()` now does that and falls back to Genius's
+  own ranking when no hit matches the catalog. Note this is a *preference*,
+  not an override of Genius: when the top hit is in the catalog it wins, as
+  it should.
+- **This exposed a bad test fixture, and the fix was to the test.** The live
+  suite asserted "is this the real life" → Queen. That suite had never
+  actually executed — it is gated on `GENIUS_ACCESS_TOKEN`, which was absent,
+  so it had always skipped rather than passed. On first real run it failed,
+  and the assertion turned out to be wrong rather than the code: Emery's song
+  genuinely has that title and Emery is genuinely in this catalog, so
+  returning them is defensible. The fixture now uses a mid-song Bohemian
+  Rhapsody line that no other track is named after. Recorded because a
+  green-looking suite that has never run is worse than a red one.
+
+## Three silent backend defects found while testing (July 2026)
+
+- **The backend was running on the anon key, and RLS had made that fatal
+  without anyone noticing.** `get_supabase()` read `SUPABASE_KEY`, which in
+  this deployment holds the **anon** key; a separate
+  `SUPABASE_SERVICE_ROLE_KEY` existed in `.env` and was unused. This was
+  harmless until `0004_public_table_rls.sql` enabled RLS on the public
+  tables — since then every `search_log` insert has failed with PostgREST
+  `42501`, invisibly, because that insert is deliberately wrapped in a bare
+  `except` that only prints (logging must never break a response). Caught by
+  reading the running server's log during unrelated testing, not by any
+  alarm. Note the irony worth recording: `0004`'s own comments asserted "the
+  backend's service-role key (which bypasses RLS)" as an established fact.
+  It was an assumption, and it was wrong. `get_supabase()` now prefers
+  `SUPABASE_SERVICE_ROLE_KEY`; the `SUPABASE_KEY` fallback remains only so
+  existing deployments keep booting. **`search_log` rows are lost for the
+  window between 0004 being applied and this fix deploying** — that data
+  isn't recoverable, and pretending otherwise would be worse than saying so.
+- **Cover art was blocked as mixed content on production.** Cover Art
+  Archive returns `http://` image URLs even when queried over https. Passed
+  through unchanged to an https-hosted frontend, browsers block every one of
+  them, so covers silently fail in production while working perfectly in
+  local http development — the worst shape a bug can have. Now upgraded to
+  `https://` on the way out.
+- **A transient Cover Art Archive failure was cached as a permanent
+  negative.** On a `requests` exception the endpoint stored
+  `{"cover_url": None}` in `_cover_cache`, so one timeout meant that artist
+  had no cover art for the life of the process. Observed directly: six
+  artists that demonstrably do have art all returned `null` and kept
+  returning it until restart. The fix is the distinction the
+  `MusicBrainzBusy` branch immediately above it already made and this branch
+  didn't — "couldn't check right now" is not "checked, there's nothing" and
+  must not be cached. Worth noting as a pattern: the correct reasoning was
+  already written down twenty lines away and still didn't get applied to the
+  sibling case.

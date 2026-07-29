@@ -33,8 +33,8 @@ only way to write is the backend's service-role key, which bypasses RLS
 | name | text | Band name | Cross-source resolution |
 | country | text | Country of origin, ISO-3166-1 alpha-2. Audited in `data/cleaning/normalize_region.py`: every non-null value already was a clean 2-letter code (no full-name/inconsistent values ever existed here) — the gap was coverage, not format, so the script backfills nulls from the cached MusicBrainz response rather than reformatting anything | MusicBrainz |
 | musicbrainz_id | text, unique | External ID | MusicBrainz |
-| genre_id | uuid, references genres(id), nullable | Assigned genre (may be any level of the hierarchy — deep-strata bands attach to sub/micro-genres via `data/ingestion/seed_deep_strata.py`). NULL when a placement was removed because the artist's MusicBrainz tag votes contradicted it (`data/cleaning/reclean_genres.py`) | Inference step |
-| popularity | int, nullable | Prominence proxy (MusicBrainz search score, 0-100); drives surface-to-deep artifact placement and rarity tiers in the frontend. NULL renders as the deepest tier. Upgrade path: Last.fm/Wikidata enrichment (PRD § Next Phase) | MusicBrainz, `backfill_popularity.py` |
+| genre_id | uuid, references genres(id), nullable | Assigned genre (may be any level of the hierarchy — bands attach to sub/micro-genres via `data/ingestion/seed_subgenre_bands.py`). NULL when a placement was removed because the artist's MusicBrainz tag votes contradicted it (`data/cleaning/reclean_genres.py`) | Inference step |
+| popularity | int, nullable | Prominence proxy (MusicBrainz search score, 0-100). Sorts bands within a genre so the better-known ones appear first, in both `/graph` and `/discover`'s genre browse. NULL sorts last. It no longer drives any rarity/tier label — that display concept was removed in July 2026 (docs/DECISIONS.md) partly because it presented NULL, i.e. "we have no data", as a positive claim of rarity. Upgrade path: Last.fm/Wikidata enrichment (PRD § Next Phase) | MusicBrainz, `backfill_popularity.py` |
 | genre_confidence | real, nullable | How well the artist's MusicBrainz per-tag vote counts support `genre_id` (0-1, scale in `data/cleaning/genre_confidence.py`: ≥0.9 top-2 voted tag, 0.5 display threshold, ≤0.2 contradicted). NULL = no community tag data (kept visible). The frontend hides bands below 0.5. Column added via `ALTER TABLE bands ADD COLUMN IF NOT EXISTS genre_confidence real;` | `reclean_genres.py` / seed scripts |
 | active_start_year | int, nullable | First year of activity, parsed from MusicBrainz `life-span.begin` (year component only). NULL means no cached life-span data — never 0 | `data/cleaning/derive_era.py`, from `data/cleaning/.mb_cache/` |
 | active_end_year | int, nullable | Last year of activity, from `life-span.end`. NULL means either unknown or still active — the frontend/`/discover` treat a NULL end as "ongoing" (compared against the current year), not as "ended in year 0" | `data/cleaning/derive_era.py` |
@@ -52,18 +52,25 @@ docs/DECISIONS.md). Same shape as `genres`: public `SELECT` for anyone, no
 service-role key can write.
 
 ## user_explored_genres
-Per-user fog-of-war state: one row per (user, genre) the user has uncovered on the
-graph. Backs the "veteran vs new user" exploration-depth mechanic from
-docs/PRD.md § Core UX Principles.
+Per-user record of which genres they have opened in `/graph`: one row per
+(user, genre).
+
+**This is a personalization signal only — it does not gate anything.** It
+originally backed a fog-of-war mechanic (a genre's children stayed hidden
+until you opened it); that mechanic was removed in July 2026 (see
+docs/DECISIONS.md). Rows are still written on every genre open because
+"which corners of the catalog does this user actually visit" is worth
+keeping for future personalization, but nothing reads them back to decide
+what to render.
 
 | Field | Type | Meaning | Source |
 |---|---|---|---|
 | id | uuid, primary key, default gen_random_uuid() | Generated | Generated |
 | user_id | uuid, references auth.users(id) | Exploring user | Supabase Auth session |
-| genre_id | uuid, references genres(id) | Genre uncovered by the user | Client, on node click |
-| explored_at | timestamptz, default now() | When the genre was first explored | Generated |
+| genre_id | uuid, references genres(id) | Genre the user opened | Client, on genre card click |
+| explored_at | timestamptz, default now() | When the genre was first opened | Generated |
 
-Unique constraint on (user_id, genre_id) — a user can only explore a given genre once.
+Unique constraint on (user_id, genre_id) — one row per genre per user.
 
 **Row Level Security is enabled.** The frontend queries this table with the public
 anon key, so RLS is the only thing stopping one user from reading or writing
@@ -79,16 +86,24 @@ CREATE POLICY "insert own explored genres" ON user_explored_genres
   FOR INSERT WITH CHECK (auth.uid() = user_id);
 ```
 
-## user_recovered_bands
-Per-user collection state: one row per (user, band) the user has excavated in the
-descent view. The band-level counterpart of `user_explored_genres`.
+## user_recovered_bands (orphaned — no longer written)
+**Nothing reads or writes this table any more.** It backed a per-band
+"recover this artifact" interaction in the old `/graph` descent UI, where a
+band's name was redacted until you clicked to uncover it. That interaction
+was removed in July 2026 along with the rest of the excavation metaphor
+(docs/DECISIONS.md).
+
+Deliberately **not dropped**: it holds real rows for real users, dropping it
+is irreversible, and an unused table costs nothing. Kept and documented as
+orphaned rather than silently left for the next reader to puzzle over. The
+schema below is retained for reference.
 
 | Field | Type | Meaning | Source |
 |---|---|---|---|
 | id | uuid, primary key, default gen_random_uuid() | Generated | Generated |
-| user_id | uuid, references auth.users(id) | Recovering user | Supabase Auth session |
-| band_id | uuid, references bands(id) | Band excavated by the user | Client, on artifact click |
-| recovered_at | timestamptz, default now() | When the band was first recovered | Generated |
+| user_id | uuid, references auth.users(id) | User | Supabase Auth session (historical) |
+| band_id | uuid, references bands(id) | Band | Client (historical) |
+| recovered_at | timestamptz, default now() | When the row was written | Generated |
 
 Unique constraint on (user_id, band_id). **Row Level Security is enabled** with the
 same own-rows-only select/insert policies as `user_explored_genres`.
@@ -115,8 +130,9 @@ used by the frontend cannot read or write this table at all.
 ## discover_interactions
 Per-user click-through signal: one row per (user, result) a user actually
 followed a listen link on, tied to the query's matched dimensions — the seed
-of real personalization. The band-level counterpart of `user_recovered_bands`,
-same RLS shape.
+of real personalization. Same own-rows-only RLS shape as
+`user_explored_genres`. Unlike `user_recovered_bands` this table is live and
+actively written on every listen-link click.
 
 | Field | Type | Meaning | Source |
 |---|---|---|---|
