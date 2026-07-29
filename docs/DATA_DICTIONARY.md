@@ -1,9 +1,20 @@
 # Data Dictionary
 
-Reflects the schema actually created in Supabase as of Phase 1/2. `band_genre`
-and `popularity_signals` are the planned Phase 3/4 shape and are not yet
-implemented — bands currently reference a single genre directly via
-`genre_id` rather than through a join table.
+Every table and column below exists in the live Supabase database. Nothing
+here is planned or forthcoming — this is a paused, MVP-complete project
+(docs/ROADMAP.md), so a schema element that does not exist is simply not
+documented.
+
+Where a column exists but is empty in practice, that is stated on the
+column, because "the feature is built" and "the data is there" are not the
+same claim.
+
+**Live row counts (July 2026):** 661 genres (20 top-level), 4,058 bands, of
+which 3,951 have a genre placement, 3,924 a region, 3,508 activity dates,
+and 4,058 a detected name script.
+
+Bands reference a single genre directly via `bands.genre_id`. There is no
+band↔genre join table.
 
 ## genres
 3-level hierarchy: Genre (level 1, top-level) → Subgenre (level 2) → Micro-genre (level 3),
@@ -34,14 +45,14 @@ only way to write is the backend's service-role key, which bypasses RLS
 | country | text | Country of origin, ISO-3166-1 alpha-2. Audited in `data/cleaning/normalize_region.py`: every non-null value already was a clean 2-letter code (no full-name/inconsistent values ever existed here) — the gap was coverage, not format, so the script backfills nulls from the cached MusicBrainz response rather than reformatting anything | MusicBrainz |
 | musicbrainz_id | text, unique | External ID | MusicBrainz |
 | genre_id | uuid, references genres(id), nullable | Assigned genre (may be any level of the hierarchy — bands attach to sub/micro-genres via `data/ingestion/seed_subgenre_bands.py`). NULL when a placement was removed because the artist's MusicBrainz tag votes contradicted it (`data/cleaning/reclean_genres.py`) | Inference step |
-| popularity | int, nullable | Prominence proxy (MusicBrainz search score, 0-100). Sorts bands within a genre so the better-known ones appear first, in both `/graph` and `/discover`'s genre browse. NULL sorts last. It no longer drives any rarity/tier label — that display concept was removed in July 2026 (docs/DECISIONS.md) partly because it presented NULL, i.e. "we have no data", as a positive claim of rarity. Upgrade path: Last.fm/Wikidata enrichment (PRD § Next Phase) | MusicBrainz, `backfill_popularity.py` |
+| popularity | int, nullable | Prominence proxy (MusicBrainz search score, 0-100). Sorts bands within a genre so the better-known ones appear first, in both `/graph` and `/discover`'s genre browse, and breaks ties among equally-close related artists. NULL sorts last. It no longer drives any rarity/tier label — that display concept was removed in July 2026 (docs/DECISIONS.md) partly because it presented NULL, i.e. "we have no data", as a positive claim of rarity. | MusicBrainz, `backfill_popularity.py` |
 | genre_confidence | real, nullable | How well the artist's MusicBrainz per-tag vote counts support `genre_id` (0-1, scale in `data/cleaning/genre_confidence.py`: ≥0.9 top-2 voted tag, 0.5 display threshold, ≤0.2 contradicted). NULL = no community tag data (kept visible). The frontend hides bands below 0.5. Column added via `ALTER TABLE bands ADD COLUMN IF NOT EXISTS genre_confidence real;` | `reclean_genres.py` / seed scripts |
 | active_start_year | int, nullable | First year of activity, parsed from MusicBrainz `life-span.begin` (year component only). NULL means no cached life-span data — never 0 | `data/cleaning/derive_era.py`, from `data/cleaning/.mb_cache/` |
 | active_end_year | int, nullable | Last year of activity, from `life-span.end`. NULL means either unknown or still active — the frontend/`/discover` treat a NULL end as "ongoing" (compared against the current year), not as "ended in year 0" | `data/cleaning/derive_era.py` |
 | region | text, nullable | Coarse geography derived from `country` via a two-tier, threshold-based mapping in `data/cleaning/geography.py`: a country with ≥15 bands in our data gets its own named region (e.g. `GB` → "UK", specific enough for "UK punk"-style queries); everyone else groups into a UN M49-style sub-region bucket (e.g. "West Africa"). The threshold is mechanical (recomputed from live counts), not a per-country editorial call — see docs/DECISIONS.md. NULL when `country` is null or unrecognized (MusicBrainz placeholders `SU`/`XW` always resolve to NULL) | `data/cleaning/normalize_region.py` |
-| descriptor_tags | text[], nullable | 1-4 mood/intensity descriptors from the fixed, closed vocabulary in `data/cleaning/descriptor_vocabulary.py` (28 words spanning intensity/mood/production texture — never open-ended LLM text). Claude assigns tags per band from cached MusicBrainz folksonomy tags + genre lineage + era only, never told the band's name (so it cannot draw on outside knowledge of that specific artist); evidence + rationale for every assignment is logged to `data/cleaning/.descriptor_cache/` for audit. NULL/empty when the band has neither tags nor a genre placement to draw evidence from | `data/cleaning/enrich_descriptor_tags.py` |
-| name_script | text, nullable | Script/writing-system of `name`, one of `latin` \| `cjk` \| `cyrillic` \| `other`, detected via Unicode character-name analysis (`data/cleaning/name_script.py`: buckets each letter by its `unicodedata.name` prefix — e.g. `LATIN`, `CJK UNIFIED IDEOGRAPH`/`HIRAGANA`/`KATAKANA`, `CYRILLIC` — and returns whichever bucket has the most letters in the name; diacritics like José or Antonín Dvořák stay `latin`, punctuation/quote variants like Lee "Scratch" Perry are ignored entirely since only letters are counted). NULL until `data/cleaning/detect_name_script.py apply` has run. **This is UX/accessibility metadata only, not a data-quality or exclusion mechanism** — no artist is treated as lower quality, hidden, or removed from the catalog based on this field; the underlying `name` value was never incorrect. It exists solely to drive an optional client-side display toggle ("Show: All scripts / Latin script only") in `/discover` and `/graph`, defaulting to showing every script. See docs/DECISIONS.md | `data/cleaning/detect_name_script.py` |
-| trivia | jsonb, nullable | Sourced facts — a subset of `{wikidata_qid, founded_year, founded_place, awards[]}`, each key present only when Wikidata had a clean structured value for it. Matched to the band via MusicBrainz artist ID (Wikidata property `P434`, exact — no name-matching ambiguity). **Never LLM-generated** — every value traces to a specific Wikidata claim; a fact Wikidata doesn't have is omitted, never invented. NULL until `data/cleaning/enrich_band_trivia.py apply` has run | `data/cleaning/enrich_band_trivia.py` |
+| descriptor_tags | text[], nullable | **Currently empty for all 4,058 bands — the enrichment pass has never been run against the live database.** The column and the script both work; the data is simply not there, so mood terms in a `/discover` query contribute nothing to scoring today. When populated: 1-4 mood/intensity descriptors from the fixed, closed vocabulary in `data/cleaning/descriptor_vocabulary.py` (28 words spanning intensity/mood/production texture — never open-ended LLM text). Claude assigns tags per band from cached MusicBrainz folksonomy tags + genre lineage + era only, never told the band's name (so it cannot draw on outside knowledge of that specific artist); evidence + rationale for every assignment is logged to `data/cleaning/.descriptor_cache/` for audit. NULL/empty when the band has neither tags nor a genre placement to draw evidence from | `data/cleaning/enrich_descriptor_tags.py` |
+| name_script | text, nullable | Script/writing-system of `name`, one of `latin` \| `cjk` \| `cyrillic` \| `other`, detected via Unicode character-name analysis (`data/cleaning/name_script.py`: buckets each letter by its `unicodedata.name` prefix — e.g. `LATIN`, `CJK UNIFIED IDEOGRAPH`/`HIRAGANA`/`KATAKANA`, `CYRILLIC` — and returns whichever bucket has the most letters in the name; diacritics like José or Antonín Dvořák stay `latin`, punctuation/quote variants like Lee "Scratch" Perry are ignored entirely since only letters are counted). NULL until `data/cleaning/detect_name_script.py apply` has run. **This is display metadata only, never a filter or a quality signal** — no artist is hidden or ranked differently because of it, and the underlying `name` was never incorrect. The "Latin script only / All scripts" toggle that once read this column was removed in July 2026 (docs/DECISIONS.md); every artist is always shown. The column is retained because it is what tells the UI which names are worth fetching a romanization for, to display *alongside* the native name. See docs/DECISIONS.md | `data/cleaning/detect_name_script.py` |
+| trivia | jsonb, nullable | **Currently empty for all 4,058 bands — `data/cleaning/enrich_band_trivia.py apply` has never been run against the live database**, so the SOURCED FACTS section never renders in the band detail panel. When populated: sourced facts — a subset of `{wikidata_qid, founded_year, founded_place, awards[]}`, each key present only when Wikidata had a clean structured value for it. Matched to the band via MusicBrainz artist ID (Wikidata property `P434`, exact — no name-matching ambiguity). **Never LLM-generated** — every value traces to a specific Wikidata claim; a fact Wikidata doesn't have is omitted, never invented. NULL until `data/cleaning/enrich_band_trivia.py apply` has run | `data/cleaning/enrich_band_trivia.py` |
 
 **Row Level Security is enabled** (`data/migrations/0004_public_table_rls.sql`,
 July 2026 — a Supabase security-linter finding; RLS was disabled here
@@ -149,18 +160,3 @@ actively written on every listen-link click.
 
 **Row Level Security is enabled**, with the same own-rows-only select/insert
 policies as `user_explored_genres` / `user_recovered_bands`.
-
-## band_genre (planned, not yet implemented)
-| Field | Meaning | Source |
-|---|---|---|
-| band_id | FK to bands | |
-| genre_id | FK to genres | |
-| confidence | Genre-placement certainty | Inference step |
-
-## popularity_signals (planned, not yet implemented)
-| Field | Meaning | Source |
-|---|---|---|
-| band_id | FK to bands | |
-| source | Signal origin | Last.fm / Reddit / MusicBrainz |
-| value | Raw metric at capture | Source API |
-| captured_at | Timestamp | Generated |

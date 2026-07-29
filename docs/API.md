@@ -1,5 +1,11 @@
 # API
 
+**Status: MVP complete, paused (July 2026).** Every endpoint below is live.
+Nothing here is planned or partial.
+
+Base URLs: `https://genre-network-backend.onrender.com` (production),
+`http://localhost:8000` (local default).
+
 ## Endpoints
 | Method | Path | Description |
 |---|---|---|
@@ -9,7 +15,7 @@
 | GET | /bands/{musicbrainz_id}/dossier | Artist dossier proxied from MusicBrainz (in-memory cached, 1 req/s upstream): life-span dates, origin areas, current + former lineup with roles, discography, and streaming/store links (`spotify`, `apple_music`, `youtube`, `bandcamp`, `soundcloud`, `homepage`) where MusicBrainz has URL relations |
 | GET | /bands/{musicbrainz_id}/cover | Album artwork thumbnail via Cover Art Archive, keyed off the same cached release-group lookup as the dossier. Returns `{"cover_url": string \| null}` — always `https://` (Cover Art Archive returns `http://`, which an https-hosted frontend blocks as mixed content, so it is upgraded on the way out). Null when the artist's earliest official release has no art on file, or when the lookup couldn't complete — a timeout waiting for a turn in the shared MusicBrainz queue, or a failed Cover Art Archive request. Neither failure case is cached; only a real answer is (see docs/DECISIONS.md) |
 | GET | /bands/{musicbrainz_id}/romanization | Official MusicBrainz romanized/transliterated alias for a non-Latin-script artist name (e.g. 坂本龍一 → "Ryūichi Sakamoto"). Returns `{"romanized_name": string \| null}` — null when MusicBrainz has no curated `en`-locale artist-name alias, or under the same queue-timeout condition as `/cover`. The native name is always shown by the frontend; this is surfaced alongside it, never substituted |
-| GET | /bands/{musicbrainz_id}/similar | Related artists computed entirely from this project's own relational data (shared genre placement, descriptor-tag overlap, era/region overlap) — no external recommendation API, nothing that can hallucinate a relationship. Returns `{"results": [...]}`, each with `band_id`, `name`, `musicbrainz_id`, `genre_path`, `score`, `match_explanation`. `404` if the given mbid isn't a band in this catalog |
+| GET | /bands/{musicbrainz_id}/similar | Related artists computed entirely from this project's own relational data — no external recommendation API, nothing that can hallucinate a relationship. Genre proximity dominates: the score is driven by how deep the deepest genre both bands share sits in the tree (micro-genre 100, subgenre 70, top-level 30), and a shared genre is **required** — bands from an unrelated branch are excluded outright, never surfaced by era/region alone. Era, region and descriptor overlap add at most 24 combined, which is less than the smallest gap between proximity tiers, so they can only re-order within a tier. A band with no genre placement returns an empty list rather than a guess. Returns `{"results": [...]}`, each with `band_id`, `name`, `musicbrainz_id`, `genre_path`, `score`, `match_explanation`. `404` if the given mbid isn't a band in this catalog |
 | POST | /discover | Natural-language music search: decomposes free text into a structured plan (genre/era/region/mood) via Claude, constrained to real database vocabulary, and executes it as a scored query. See below |
 | POST | /discover/lyrics | Identifies a song/artist from a lyric fragment via the official Genius API, then cross-references into this catalog. See below |
 
