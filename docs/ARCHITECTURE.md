@@ -5,7 +5,8 @@ pieces below were deferred or dropped)
 - Backend: Python, FastAPI, a single `backend/main.py` (no framework beyond FastAPI/Starlette)
 - Database: PostgreSQL via Supabase; genre/band relationships are adjacency tables (`genres.parent_genre_id`, `bands.genre_id`), not a graph database or pgvector — see DECISIONS.md's "Postgres-modeled graph, not Neo4j"
 - Frontend: Next.js 16 (App Router), React 19, Tailwind CSS 4
-- Auth / DB hosting: Supabase (Postgres + GoTrue auth + PostgREST, Row Level Security on all user-owned tables)
+- Auth / DB hosting: Supabase (Postgres + GoTrue auth + PostgREST, Row Level Security on **every** public table — user-owned tables are scoped to `auth.uid()`, and the public catalog tables are read-only to the anon key; see `data/migrations/0004_public_table_rls.sql`)
+- **The backend must run with the service-role key** (`SUPABASE_SERVICE_ROLE_KEY`). Since RLS landed on the public tables, an anon key makes every backend write — notably the `search_log` insert — fail with PostgREST error `42501`. `backend/main.py`'s `get_supabase()` prefers the service-role key and falls back to `SUPABASE_KEY`; that fallback exists so old deployments boot, not because an anon key is workable.
 - Frontend hosting: Vercel. Backend hosting: Render (https://genre-network-backend.onrender.com)
 - Linting: ESLint (frontend), Ruff + Black (backend), enforced in CI
 - No Redis, no containerization, no custom graph database — deliberately deferred; revisit only if a specific need materializes (see DECISIONS.md)
@@ -18,19 +19,32 @@ pieces below were deferred or dropped)
   via the official Genius API) as an alternate search mode. See DECISIONS.md
   for the full query-planner architecture and its "LLM decomposes, code
   executes" core principle.
-- **`/graph` (secondary).** The original card-based descent UI — fog-of-war
-  exploration, per-user persistence, jump-to search. Fully functional, no
-  further feature investment.
+- **`/graph` (catalog browsing).** Plain card browsing of the genre tree:
+  top-level genres as cards, click for subgenres, click down to the bands
+  inside. No gating — every genre that exists is browsable immediately. The
+  viewed genre lives in the URL (`/graph?genre=<id>`, optionally
+  `&band=<id>` to highlight one), so every level is linkable. Simplified in
+  July 2026 from a "descent" interface with depth meters, per-band
+  "recovery", and fog-of-war gating; see DECISIONS.md.
 - **`/explore`** — a 3D first-person spatial field — was built, made
   primary for one release, then **removed entirely** in July 2026 after
   direct user testing showed the interaction model didn't serve this
   product's real users. See DECISIONS.md for the full reasoning; it is not
   in the codebase, not behind a flag, fully deleted (recoverable via git
   history if ever needed).
-- Both `/discover` and `/graph` share the same band dossier component
-  (`frontend/src/components/band-dossier.tsx`) and backend proxy endpoints
-  (`/bands/{mbid}/dossier`, `/cover`, `/romanization`, `/similar`) — one
-  code path, not forked per interface.
+- **The two surfaces are connected in both directions**, deliberately:
+  a `/discover` result card links to `/graph?genre=<id>&band=<id>` ("view
+  in catalog"), and a `/graph` genre links to `/discover?genre=<id>`
+  ("search within this genre", which pre-scopes the browse list). Both
+  read the scope from the URL rather than component state, so the two
+  entry paths are one code path.
+- Both surfaces share the same components and backend endpoints — one code
+  path, not forked per interface:
+  - `frontend/src/components/band-card.tsx` — the single band card design
+  - `frontend/src/components/band-detail.tsx` — the detail panel
+  - `frontend/src/lib/discover.ts`'s `bandToResult()` — adapts a `bands`
+    row into the card's shape
+  - `/bands/{mbid}/dossier`, `/cover`, `/romanization`, `/similar`
 
 ## Data sources (as actually integrated — not aspirational)
 - **MusicBrainz** — primary source for bands, genres tags, life-span/era,
@@ -72,6 +86,7 @@ pieces below were deferred or dropped)
 ```
 genre-network/
 ├── frontend/       Next.js app — /discover, /graph, /login, /auth/callback
+│                    (/ redirects to /discover when signed in; /explore is gone)
 ├── frontend-overlay/  separate, minimal, unrelated tracked skeleton (see the project notes)
 ├── backend/        FastAPI app (single main.py) + pytest suite
 ├── data/

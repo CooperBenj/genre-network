@@ -1,12 +1,20 @@
 # Genre Network
 
 A niche, deep, information-rich catalog and discovery engine for hardcore
-music fans. Natural-language search (`/discover`) decomposes a free-text
-query into a structured, auditable plan run against real relational genre/
-band data — never an opaque LLM guess — with a card-based archive view
-(`/graph`) as a secondary browse option. Complements Spotify/Apple Music
-rather than competing with them: this product helps you find what to listen
-to and explains why it matched; it sends you elsewhere to actually listen.
+music fans. Two connected surfaces over one catalog:
+
+- **`/discover`** — search. A free-text query ("gritty early 80s UK punk")
+  decomposes into a structured, auditable plan run against real relational
+  genre/band data, never an opaque LLM guess. Also identifies a song and
+  artist from a lyric fragment.
+- **`/graph`** — browse. The genre tree as plain cards: top-level genres,
+  then subgenres, then the bands inside. Nothing gated or hidden.
+
+Each links into the other, and both open the same band detail panel
+(lineup, sourced facts, discography, related artists). Complements
+Spotify/Apple Music rather than competing with them: this product helps you
+find what to listen to and explains why it matched; it sends you elsewhere
+to actually listen.
 
 ## Documentation
 - [docs/PRD.md](./docs/PRD.md) — what this product does, for whom, and how success is measured
@@ -18,7 +26,7 @@ to and explains why it matched; it sends you elsewhere to actually listen.
 - [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md) — local setup and development workflow
 
 ## Structure
-- `frontend/` — Next.js app (`/discover` primary, `/graph` secondary browse)
+- `frontend/` — Next.js app (`/discover` search, `/graph` catalog browsing)
 - `backend/` — FastAPI service
 - `data/` — ingestion, cleaning, and versioned SQL migrations
 - `docs/` — this documentation set

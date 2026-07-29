@@ -7,7 +7,7 @@
 | GET | /genres | Returns all rows from the `genres` table in Supabase |
 | GET | /bands | Returns all rows from the `bands` table in Supabase, including `genre_id` and `popularity` |
 | GET | /bands/{musicbrainz_id}/dossier | Artist dossier proxied from MusicBrainz (in-memory cached, 1 req/s upstream): life-span dates, origin areas, current + former lineup with roles, discography, and streaming/store links (`spotify`, `apple_music`, `youtube`, `bandcamp`, `soundcloud`, `homepage`) where MusicBrainz has URL relations |
-| GET | /bands/{musicbrainz_id}/cover | Album artwork thumbnail via Cover Art Archive, keyed off the same cached release-group lookup as the dossier. Returns `{"cover_url": string \| null}` — null when the artist's earliest official release has no art on file, or when the request timed out waiting for a turn in the shared MusicBrainz queue (never cached in that case — see docs/DECISIONS.md) |
+| GET | /bands/{musicbrainz_id}/cover | Album artwork thumbnail via Cover Art Archive, keyed off the same cached release-group lookup as the dossier. Returns `{"cover_url": string \| null}` — always `https://` (Cover Art Archive returns `http://`, which an https-hosted frontend blocks as mixed content, so it is upgraded on the way out). Null when the artist's earliest official release has no art on file, or when the lookup couldn't complete — a timeout waiting for a turn in the shared MusicBrainz queue, or a failed Cover Art Archive request. Neither failure case is cached; only a real answer is (see docs/DECISIONS.md) |
 | GET | /bands/{musicbrainz_id}/romanization | Official MusicBrainz romanized/transliterated alias for a non-Latin-script artist name (e.g. 坂本龍一 → "Ryūichi Sakamoto"). Returns `{"romanized_name": string \| null}` — null when MusicBrainz has no curated `en`-locale artist-name alias, or under the same queue-timeout condition as `/cover`. The native name is always shown by the frontend; this is surfaced alongside it, never substituted |
 | GET | /bands/{musicbrainz_id}/similar | Related artists computed entirely from this project's own relational data (shared genre placement, descriptor-tag overlap, era/region overlap) — no external recommendation API, nothing that can hallucinate a relationship. Returns `{"results": [...]}`, each with `band_id`, `name`, `musicbrainz_id`, `genre_path`, `score`, `match_explanation`. `404` if the given mbid isn't a band in this catalog |
 | POST | /discover | Natural-language music search: decomposes free text into a structured plan (genre/era/region/mood) via the AI, constrained to real database vocabulary, and executes it as a scored query. See below |
@@ -158,10 +158,33 @@ signed out.
 - Cross-references the returned artist name against `bands.name`
   (normalized match) — Genius exposes no MusicBrainz ID to match on
   exactly, a disclosed precision limitation (docs/DECISIONS.md).
+- **Hit selection prefers the catalog.** Genius ranks partly on song
+  *title*, so its top hit for a famous lyric can be an obscure song named
+  after that line. This endpoint answers with the highest-ranked hit whose
+  primary artist is in this catalog (so it can return a real band page),
+  and only falls back to Genius's own top hit when no hit matches. When the
+  top hit is already in the catalog, Genius's ranking is used unchanged.
 - An unmatched fragment (`matched_song: null`) and a matched-song-but-
   uncataloged-artist (`catalog_match: null`, `matched_song` present) are
   both real, distinct, honestly-reported outcomes — never a silent failure.
 - `400` if `lyric_fragment` is empty. `503` if `GENIUS_ACCESS_TOKEN` isn't
   configured. `502` if the Genius call itself fails.
+
+## Frontend routes and the URL contract
+
+The two surfaces read their state from the URL, which is what makes them
+linkable to each other (docs/DECISIONS.md). These are a real contract, not
+incidental:
+
+| Route | Params | Meaning |
+|---|---|---|
+| `/discover` | — | Search. Description mode by default. |
+| `/discover` | `?genre=<genre_id>` | Browse list pre-scoped to that genre and its descendants. Target of `/graph`'s "search within this genre". |
+| `/graph` | — | Top-level genre cards. |
+| `/graph` | `?genre=<genre_id>` | That genre's subgenre cards and the bands filed directly under it. |
+| `/graph` | `?genre=<id>&band=<band_id>` | As above, with that band's card highlighted and scrolled into view. Target of `/discover`'s "view in catalog". |
+
+An unknown or malformed `genre` id degrades to the unscoped view rather
+than erroring.
 
 Additional endpoints are documented here as they ship.

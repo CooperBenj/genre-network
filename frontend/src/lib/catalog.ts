@@ -11,8 +11,8 @@ export type Genre = {
 
 // Sourced (never LLM-generated) facts from Wikidata — see
 // data/cleaning/enrich_band_trivia.py. Structurally the same shape as
-// band-dossier.tsx's `Trivia`, defined separately here to avoid a circular
-// import (band-dossier.tsx already imports API_BASE_URL from this file).
+// band-detail.tsx's `Trivia`, defined separately here to avoid a circular
+// import (band-detail.tsx already imports API_BASE_URL from this file).
 export type BandTrivia = {
   wikidata_qid?: string;
   founded_year?: number;

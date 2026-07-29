@@ -1,13 +1,14 @@
-"""Seed bands into subgenre and micro-genre strata from MusicBrainz.
+"""Seed bands into subgenres and micro-genres from MusicBrainz.
 
 The original seed only attached artists to the 20 top-level genres, which
-left every deeper gallery in the descent UI empty — breaking the product's
+left every subgenre and micro-genre empty — breaking the product's
 core "dig deeper for rarer artists" promise. This script queries MusicBrainz
 by tag for every level-2 subgenre and level-3 micro-genre in the database
 and inserts artists that aren't already present (matched by musicbrainz_id),
 carrying the search score into bands.popularity.
 
-Pull sizes are deliberately tiered so depth correlates with obscurity:
+Pull sizes are deliberately tiered so deeper levels of the tree hold
+progressively more obscure artists:
 level 2 pulls fewer artists than the surface, level 3 fewer still.
 
 Each candidate from tag search is verified against the artist's actual
@@ -23,7 +24,7 @@ the per-artist verification lookup makes a full run substantially longer
 than the old search-only version (one extra request per new candidate).
 
 Usage:
-    python data/ingestion/seed_deep_strata.py
+    python data/ingestion/seed_subgenre_bands.py
 """
 
 import os
@@ -119,7 +120,7 @@ def main() -> None:
     print(f"{len(genres)} genres, {len(existing)} bands already present.")
 
     targets = [g for g in genres if levels[g["id"]] in (2, 3)]
-    print(f"Seeding {len(targets)} deep-strata genres...\n")
+    print(f"Seeding {len(targets)} sub/micro-genres...\n")
 
     inserted_total = 0
     for i, genre in enumerate(targets, 1):
@@ -178,7 +179,7 @@ def main() -> None:
             print(f"  [{i}/{len(targets)}] {genre['name']}: +{len(to_insert)}")
         time.sleep(REQUEST_DELAY_SECONDS)
 
-    print(f"\nInserted {inserted_total} deep-strata bands.")
+    print(f"\nInserted {inserted_total} sub/micro-genre bands.")
 
 
 if __name__ == "__main__":
