@@ -1,14 +1,16 @@
 'use client';
 
-// /discover: natural-language music search. Primary discovery mechanism
-// (docs/DECISIONS.md) — a single prominent query input against the real
-// query planner at POST /discover, plus a low-ceremony genre browse list
-// for users who'd rather not type. Same dark archive visual language as
-// /graph (colors/fonts from globals.css, .foil/.archive-grain treatments)
-// — no new visual language introduced.
+// /discover: natural-language and lyric-based music search. The primary
+// discovery surface (docs/DECISIONS.md) — a single prominent query input
+// against the real query planner at POST /discover, plus a low-ceremony
+// genre browse list for users who'd rather not type. Results render through
+// the shared BandCard, the same component /graph uses.
+//
+// Arriving with ?genre=<id> (from /graph's "search within this genre")
+// pre-scopes the browse list to that genre.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import {
@@ -22,147 +24,20 @@ import {
 import {
   runDiscoverQuery,
   runLyricSearch,
-  logDiscoverInteraction,
-  fetchCoverUrl,
-  fetchRomanizedName,
+  bandToResult,
   type DiscoverResponse,
   type DiscoverResult,
   type LyricSearchResponse,
 } from '@/lib/discover';
-import { BandDossierPanel, LINK_SERVICES, type Dossier } from '@/components/band-dossier';
+import { BandCard } from '@/components/band-card';
+import { BandDetailPanel, type Dossier } from '@/components/band-detail';
 
 const BROWSE_LIMIT = 40;
 
-function formatEra(era: DiscoverResult['era']): string | null {
-  if (!era || (era.start === null && era.end === null)) return null;
-  return `${era.start ?? '?'}–${era.end ?? 'present'}`;
-}
-
-function CoverThumb({ musicbrainzId, name }: { musicbrainzId: string; name: string }) {
-  const [url, setUrl] = useState<string | null | 'loading'>('loading');
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchCoverUrl(musicbrainzId).then((result) => {
-      if (!cancelled) setUrl(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [musicbrainzId]);
-
-  if (url && url !== 'loading') {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt={`${name} cover art`} className="h-full w-full object-cover" />;
-  }
-  return (
-    <div className="flex h-full w-full items-center justify-center bg-slab">
-      <span className="font-display text-2xl text-bone/15">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-    </div>
-  );
-}
-
-/** Official MusicBrainz romanization, lazily fetched only for non-Latin-
- * script results — shown alongside the native name, never replacing it. */
-function RomanizedName({ musicbrainzId, script }: { musicbrainzId: string; script: DiscoverResult['name_script'] }) {
-  const [name, setName] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (script === 'latin' || script == null) return;
-    let cancelled = false;
-    fetchRomanizedName(musicbrainzId).then((result) => {
-      if (!cancelled) setName(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [musicbrainzId, script]);
-
-  if (!name) return null;
-  return <span className="ml-1.5 font-mono text-xs font-normal normal-case text-bone/45">({name})</span>;
-}
-
-function ResultCard({
-  result,
-  queryText,
-  userId,
-  onOpenDossier,
-}: {
-  result: DiscoverResult;
-  queryText: string;
-  userId: string | null;
-  onOpenDossier: (name: string, musicbrainzId: string) => void;
-}) {
-  const era = formatEra(result.era);
-  const query = encodeURIComponent(result.name);
-  const loggedRef = useRef(false);
-
-  const handleListenClick = useCallback(() => {
-    if (userId && !loggedRef.current) {
-      loggedRef.current = true;
-      logDiscoverInteraction(userId, queryText, result);
-    }
-  }, [userId, queryText, result]);
-
-  return (
-    <div className="foil group flex gap-4 border border-steel bg-gradient-to-b from-slab to-void p-3 transition-transform duration-300 hover:-translate-y-0.5 hover:border-brass-dim">
-      <div className="h-20 w-20 shrink-0 overflow-hidden border border-steel/60">
-        <CoverThumb musicbrainzId={result.musicbrainz_id} name={result.name} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenDossier(result.name, result.musicbrainz_id)}
-            className="truncate text-left font-display text-lg uppercase tracking-wide text-bone/90 hover:text-brass"
-          >
-            {result.name}
-            <RomanizedName musicbrainzId={result.musicbrainz_id} script={result.name_script} />
-          </button>
-          {result.score > 0 && (
-            <span className="shrink-0 font-mono text-[10px] text-bone/30">{result.score}</span>
-          )}
-        </div>
-        {result.genre_path.length > 0 && (
-          <p className="truncate font-mono text-[10px] text-bone/40">
-            {result.genre_path.join(' / ').toUpperCase()}
-          </p>
-        )}
-        <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-[9px] tracking-widest text-bone/50">
-          {era && <span className="border border-steel px-1.5 py-0.5">{era}</span>}
-          {result.region && <span className="border border-steel px-1.5 py-0.5">{result.region}</span>}
-          {result.descriptor_tags.slice(0, 3).map((tag) => (
-            <span key={tag} className="border border-brass-dim/50 px-1.5 py-0.5 text-brass/80">
-              {tag}
-            </span>
-          ))}
-        </div>
-        <p className="mt-1.5 font-mono text-[11px] leading-snug text-bone/55">
-          {result.match_explanation}
-        </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {LINK_SERVICES.slice(0, 3).map((service) => (
-            <a
-              key={service.key}
-              href={service.search(query)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleListenClick}
-              className="border border-steel px-2 py-1 font-mono text-[9px] tracking-widest text-bone/50 transition-colors hover:border-brass/60 hover:text-brass"
-            >
-              {service.label}
-            </a>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export default function DiscoverPage() {
+function DiscoverSearch() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const scopedGenreId = searchParams.get('genre');
 
   const [genres, setGenres] = useState<Genre[]>([]);
   const [bands, setBands] = useState<Band[]>([]);
@@ -175,10 +50,10 @@ export default function DiscoverPage() {
   const [searching, setSearching] = useState(false);
   const [response, setResponse] = useState<DiscoverResponse | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [browseGenre, setBrowseGenre] = useState<Genre | null>(null);
-  const [dossier, setDossier] = useState<{
+  const [detail, setDetail] = useState<{
     name: string;
     musicbrainzId: string;
+    genrePath: string[];
     data: Dossier | 'loading' | 'error';
   } | null>(null);
   // Display-only toggle (docs/DECISIONS.md) — never a database filter, and
@@ -199,7 +74,7 @@ export default function DiscoverPage() {
           fetch(`${API_BASE_URL}/bands`),
           supabase.auth.getUser(),
         ]);
-        if (!genresRes.ok || !bandsRes.ok) throw new Error('failed to reach the archive backend');
+        if (!genresRes.ok || !bandsRes.ok) throw new Error('failed to reach the backend');
         if (cancelled) return;
         setGenres(await genresRes.json());
         setBands(await bandsRes.json());
@@ -228,6 +103,11 @@ export default function DiscoverPage() {
     }
     return map;
   }, [genres]);
+
+  // The browse scope lives entirely in the URL (?genre=<id>), so arriving
+  // from /graph's "search within this genre" and clicking a genre chip here
+  // are the same code path — and any browse view is a shareable link.
+  const browseGenre = scopedGenreId ? (genreById.get(scopedGenreId) ?? null) : null;
 
   const pathTo = useCallback(
     (genre: Genre): Genre[] => {
@@ -268,23 +148,7 @@ export default function DiscoverPage() {
       .slice(0, BROWSE_LIMIT)
       .map((band) => {
         const genre = band.genre_id ? genreById.get(band.genre_id) : null;
-        return {
-          band_id: band.id,
-          name: band.name,
-          musicbrainz_id: band.musicbrainz_id,
-          country: band.country,
-          genre_id: band.genre_id,
-          genre_path: genre ? pathTo(genre).map((g) => g.name) : [],
-          era: null,
-          region: null,
-          name_script: band.name_script ?? null,
-          descriptor_tags: [],
-          popularity: band.popularity,
-          score: 0,
-          match_explanation: genre
-            ? `Filed under ${pathTo(genre).map((g) => g.name).join(' / ')}.`
-            : 'Filed under an unplaced genre.',
-        };
+        return bandToResult(band, genre ? pathTo(genre).map((g) => g.name) : []);
       });
   }, [browseGenre, bands, descendantGenreIds, genreById, pathTo]);
 
@@ -292,7 +156,7 @@ export default function DiscoverPage() {
     async (raw: string) => {
       const q = raw.trim();
       if (!q) return;
-      setBrowseGenre(null);
+      if (scopedGenreId) router.replace('/discover');
       setSearching(true);
       setSearchError(null);
       setLyricResponse(null);
@@ -306,14 +170,14 @@ export default function DiscoverPage() {
         setSearching(false);
       }
     },
-    [userId]
+    [userId, scopedGenreId, router]
   );
 
   const runLyricSearchHandler = useCallback(
     async (raw: string) => {
       const q = raw.trim();
       if (!q) return;
-      setBrowseGenre(null);
+      if (scopedGenreId) router.replace('/discover');
       setSearching(true);
       setSearchError(null);
       setResponse(null);
@@ -327,7 +191,7 @@ export default function DiscoverPage() {
         setSearching(false);
       }
     },
-    [userId]
+    [userId, scopedGenreId, router]
   );
 
   const handleSubmit = useCallback(
@@ -342,13 +206,32 @@ export default function DiscoverPage() {
     [query, searchMode, runSearch, runLyricSearchHandler]
   );
 
-  const handleBrowse = useCallback((genre: Genre) => {
-    setResponse(null);
-    setLyricResponse(null);
-    setSearchError(null);
-    setQuery('');
-    setBrowseGenre((current) => (current?.id === genre.id ? null : genre));
-  }, []);
+  /** Hand a lyric hit we couldn't place off to the description planner —
+   * the artist may be in the catalog under a slightly different name. */
+  const searchArtistByName = useCallback(
+    (artist: string) => {
+      setSearchMode('description');
+      setQuery(artist);
+      setLyricResponse(null);
+      runSearch(artist);
+    },
+    [runSearch]
+  );
+
+  const handleBrowse = useCallback(
+    (genre: Genre) => {
+      setResponse(null);
+      setLyricResponse(null);
+      setSearchError(null);
+      setQuery('');
+      router.replace(scopedGenreId === genre.id ? '/discover' : `/discover?genre=${genre.id}`);
+    },
+    [router, scopedGenreId]
+  );
+
+  const clearBrowse = useCallback(() => {
+    router.replace('/discover');
+  }, [router]);
 
   const handleSignOut = useCallback(async () => {
     const supabase = createClient();
@@ -356,50 +239,50 @@ export default function DiscoverPage() {
     router.push('/login');
   }, [router]);
 
-  const openDossier = useCallback((name: string, musicbrainzId: string) => {
-    setDossier({ name, musicbrainzId, data: 'loading' });
-    fetch(`${API_BASE_URL}/bands/${musicbrainzId}/dossier`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))))
-      .then((data: Dossier) => {
-        setDossier((current) =>
-          current && current.musicbrainzId === musicbrainzId ? { name, musicbrainzId, data } : current
-        );
-      })
-      .catch(() => {
-        setDossier((current) =>
-          current && current.musicbrainzId === musicbrainzId
-            ? { name, musicbrainzId, data: 'error' }
-            : current
-        );
-      });
-  }, []);
+  const openDetail = useCallback(
+    (name: string, musicbrainzId: string) => {
+      const band = bands.find((b) => b.musicbrainz_id === musicbrainzId);
+      const genre = band?.genre_id ? genreById.get(band.genre_id) : null;
+      const genrePath = genre ? pathTo(genre).map((g) => g.name) : [];
+      setDetail({ name, musicbrainzId, genrePath, data: 'loading' });
+      fetch(`${API_BASE_URL}/bands/${musicbrainzId}/dossier`)
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status}`))))
+        .then((data: Dossier) => {
+          setDetail((cur) => (cur && cur.musicbrainzId === musicbrainzId ? { ...cur, data } : cur));
+        })
+        .catch(() => {
+          setDetail((cur) =>
+            cur && cur.musicbrainzId === musicbrainzId ? { ...cur, data: 'error' } : cur
+          );
+        });
+    },
+    [bands, genreById, pathTo]
+  );
 
-  const openDossierByMbid = useCallback(
+  const openDetailByMbid = useCallback(
     (mbid: string) => {
       const band = bands.find((b) => b.musicbrainz_id === mbid);
-      openDossier(band?.name ?? 'Unknown', mbid);
+      openDetail(band?.name ?? 'Unknown', mbid);
     },
-    [bands, openDossier]
+    [bands, openDetail]
   );
 
-  const dossierTrivia = useMemo(
-    () => bands.find((b) => b.musicbrainz_id === dossier?.musicbrainzId)?.trivia,
-    [bands, dossier]
+  const detailTrivia = useMemo(
+    () => bands.find((b) => b.musicbrainz_id === detail?.musicbrainzId)?.trivia,
+    [bands, detail]
   );
 
-  const allResults = useMemo(
-    () =>
-      browseGenre
-        ? browseResults
-        : searchMode === 'lyric'
-          ? lyricResponse
-            ? lyricResponse.catalog_match
-              ? [lyricResponse.catalog_match]
-              : []
-            : null
-          : (response?.results ?? null),
-    [browseGenre, browseResults, searchMode, lyricResponse, response]
-  );
+  const lyricMatch = searchMode === 'lyric' ? (lyricResponse?.catalog_match ?? null) : null;
+
+  const allResults = useMemo(() => {
+    if (browseGenre) return browseResults;
+    if (searchMode === 'lyric') {
+      if (!lyricResponse) return null;
+      return lyricResponse.catalog_match ? [lyricResponse.catalog_match] : [];
+    }
+    return response?.results ?? null;
+  }, [browseGenre, browseResults, searchMode, lyricResponse, response]);
+
   const displayResults = useMemo(
     () => allResults?.filter((r) => passesScriptFilter(r.name_script, scriptFilter)) ?? null,
     [allResults, scriptFilter]
@@ -410,24 +293,26 @@ export default function DiscoverPage() {
     return (
       <div className="relative flex h-screen w-screen items-center justify-center bg-void px-6 text-center">
         <p className="font-mono text-sm text-ember">
-          ARCHIVE UNREACHABLE :: {catalogError} — is the backend running at {API_BASE_URL}?
+          BACKEND UNREACHABLE :: {catalogError} — is the backend running at {API_BASE_URL}?
         </p>
-        <div className="archive-grain" />
-        <div className="archive-vignette" />
+        <div className="film-grain" />
+        <div className="page-vignette" />
       </div>
     );
   }
 
   return (
     <div className="relative min-h-screen w-screen bg-void text-bone">
-      <header className="sticky top-0 z-30 flex items-baseline justify-between border-b border-steel bg-void/85 px-6 py-3 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 flex flex-wrap items-baseline justify-between gap-2 border-b border-steel bg-void/85 px-6 py-3 backdrop-blur-sm">
         <div className="flex items-baseline gap-4">
-          <span className="font-display text-xl tracking-[0.2em] text-bone">GENRE//NET</span>
+          <Link href="/discover" className="font-display text-xl tracking-[0.2em] text-bone hover:text-brass">
+            GENRE//NET
+          </Link>
           <span className="font-mono text-[10px] tracking-[0.3em] text-brass/70">DISCOVER</span>
         </div>
         <div className="flex items-baseline gap-5 font-mono text-xs text-bone/60">
           <Link href="/graph" className="text-bone/40 hover:text-brass">
-            [ ARCHIVE ]
+            [ CATALOG ]
           </Link>
           {userEmail && (
             <>
@@ -442,12 +327,10 @@ export default function DiscoverPage() {
 
       <main className="mx-auto max-w-4xl px-6 pb-24 pt-16">
         <p className="mb-2 font-mono text-xs tracking-[0.35em] text-bone/40">
-          {ready
-            ? `THE ARCHIVE // ${genres.length} SECTORS · ${bands.length} ARTIFACTS`
-            : 'OPENING THE ARCHIVE'}
+          {ready ? `${genres.length} GENRES · ${bands.length} BANDS` : 'LOADING CATALOG'}
         </p>
         <h1 className="mb-8 font-display text-3xl uppercase tracking-wide text-bone/90">
-          Describe what you want to hear.
+          {searchMode === 'lyric' ? 'Name that song.' : 'Describe what you want to hear.'}
         </h1>
 
         <div className="mb-3 flex gap-1 font-mono text-[10px] tracking-widest">
@@ -508,10 +391,10 @@ export default function DiscoverPage() {
           </button>
         </div>
 
-        {searching && (
-          <p className="cursor-blink font-mono text-xs text-bone/50">SCANNING THE ARCHIVE</p>
+        {searching && <p className="cursor-blink font-mono text-xs text-bone/50">SEARCHING</p>}
+        {searchError && (
+          <p className="font-mono text-xs text-ember">SEARCH FAILED :: {searchError}</p>
         )}
-        {searchError && <p className="font-mono text-xs text-ember">SEARCH FAILED :: {searchError}</p>}
 
         {plan && !searching && (
           <div className="mb-6 flex flex-wrap items-center gap-1.5 font-mono text-[10px] tracking-widest text-bone/40">
@@ -539,16 +422,41 @@ export default function DiscoverPage() {
           </div>
         )}
 
-        {searchMode === 'lyric' && lyricResponse && !searching && (
-          <div className="mb-6 font-mono text-xs">
-            {lyricResponse.matched_song && (
-              <p className="text-bone/50">
-                identified: &ldquo;{lyricResponse.matched_song.title}&rdquo; by{' '}
-                {lyricResponse.matched_song.artist_name}
-              </p>
+        {/* Identified song — the headline answer of a lyric search, whether or
+            not the artist turns out to be in this catalog. */}
+        {searchMode === 'lyric' && lyricResponse?.matched_song && !searching && (
+          <div className="mb-6 border-l-2 border-brass-dim bg-slab/50 py-3 pl-4">
+            <p className="mb-1 font-mono text-[10px] tracking-[0.3em] text-bone/35">IDENTIFIED</p>
+            <p className="font-display text-2xl uppercase tracking-wide text-bone/90">
+              {lyricResponse.matched_song.title ?? 'Unknown title'}
+            </p>
+            <p className="font-mono text-xs text-brass/80">
+              {lyricResponse.matched_song.artist_name ?? 'unknown artist'}
+            </p>
+            {!lyricResponse.catalog_match && (
+              <div className="mt-3">
+                <p className="font-mono text-[11px] leading-snug text-bone/50">
+                  We know the song, but {lyricResponse.matched_song.artist_name ?? 'this artist'} is
+                  not in the catalog yet — so there is no band page to show.
+                </p>
+                {lyricResponse.matched_song.artist_name && (
+                  <button
+                    type="button"
+                    onClick={() => searchArtistByName(lyricResponse.matched_song!.artist_name!)}
+                    className="mt-2 border border-brass-dim/60 px-2.5 py-1 font-mono text-[10px] uppercase tracking-widest text-brass/80 transition-colors hover:border-brass hover:text-brass"
+                  >
+                    Search the catalog for {lyricResponse.matched_song.artist_name}
+                  </button>
+                )}
+              </div>
             )}
-            {lyricResponse.message && <p className="mt-1 text-cold/80">{lyricResponse.message}</p>}
           </div>
+        )}
+
+        {searchMode === 'lyric' && lyricResponse && !lyricResponse.matched_song && !searching && (
+          <p className="mb-6 font-mono text-xs text-bone/40">
+            {lyricResponse.message ?? 'No song matched that lyric.'}
+          </p>
         )}
 
         {!browseGenre && (
@@ -572,17 +480,25 @@ export default function DiscoverPage() {
         )}
 
         {browseGenre && (
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-[10px] tracking-[0.3em] text-bone/40">
-              BROWSING :: {browseGenre.name.toUpperCase()}
+              BROWSING :: {pathTo(browseGenre).map((g) => g.name.toUpperCase()).join(' / ')}
             </p>
-            <button
-              type="button"
-              onClick={() => setBrowseGenre(null)}
-              className="font-mono text-[10px] text-bone/40 hover:text-brass"
-            >
-              [ clear ]
-            </button>
+            <div className="flex items-center gap-3">
+              <Link
+                href={`/graph?genre=${browseGenre.id}`}
+                className="font-mono text-[10px] uppercase tracking-widest text-brass/70 hover:text-brass"
+              >
+                [ open in catalog ]
+              </Link>
+              <button
+                type="button"
+                onClick={clearBrowse}
+                className="font-mono text-[10px] text-bone/40 hover:text-brass"
+              >
+                [ clear ]
+              </button>
+            </div>
           </div>
         )}
 
@@ -592,45 +508,64 @@ export default function DiscoverPage() {
             SCRIPT ONLY display filter — switch to ALL SCRIPTS above to see them.
           </p>
         )}
-        {displayResults && displayResults.length === 0 && (!allResults || allResults.length === 0) && (
-          <p className="font-mono text-xs text-bone/40">
-            Nothing matched. Try naming a genre, era, place, or mood the archive actually has data
-            for.
-          </p>
-        )}
+        {displayResults &&
+          displayResults.length === 0 &&
+          (!allResults || allResults.length === 0) &&
+          searchMode === 'description' && (
+            <p className="font-mono text-xs text-bone/40">
+              Nothing matched. Try naming a genre, era, place, or mood the catalog actually has
+              data for.
+            </p>
+          )}
 
         {displayResults && displayResults.length > 0 && (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {displayResults.map((result) => (
-              <ResultCard
+              <BandCard
                 key={result.band_id}
                 result={result}
                 queryText={
                   response?.query ??
-                  (lyricResponse ? `[lyric] ${lyricResponse.query}` : `browse:${browseGenre?.name ?? ''}`)
+                  (lyricResponse
+                    ? `[lyric] ${lyricResponse.query}`
+                    : `browse:${browseGenre?.name ?? ''}`)
                 }
                 userId={userId}
-                onOpenDossier={openDossier}
+                onOpenDossier={openDetail}
+                songTitle={
+                  lyricMatch && lyricMatch.band_id === result.band_id
+                    ? (lyricResponse?.matched_song?.title ?? null)
+                    : null
+                }
+                showCatalogLink
               />
             ))}
           </div>
         )}
       </main>
 
-      {dossier && (
-        <BandDossierPanel
-          bandName={dossier.name}
-          meta={null}
-          data={dossier.data}
-          trivia={dossierTrivia}
-          musicbrainzId={dossier.musicbrainzId}
-          onClose={() => setDossier(null)}
-          onSelectSimilar={openDossierByMbid}
+      {detail && (
+        <BandDetailPanel
+          bandName={detail.name}
+          genrePath={detail.genrePath}
+          data={detail.data}
+          trivia={detailTrivia}
+          musicbrainzId={detail.musicbrainzId}
+          onClose={() => setDetail(null)}
+          onSelectSimilar={openDetailByMbid}
         />
       )}
 
-      <div className="archive-grain z-40" />
-      <div className="archive-vignette z-40" />
+      <div className="film-grain z-40" />
+      <div className="page-vignette z-40" />
     </div>
+  );
+}
+
+export default function DiscoverPage() {
+  return (
+    <Suspense fallback={null}>
+      <DiscoverSearch />
+    </Suspense>
   );
 }
