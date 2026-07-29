@@ -39,19 +39,13 @@ export type Band = {
   name_script?: NameScript;
 };
 
-// Script/writing-system of `name` — UX/accessibility display metadata only
-// (docs/DATA_DICTIONARY.md, docs/DECISIONS.md). Never a filter on what's in
-// the database or a quality signal; drives an optional client-side display
-// toggle that defaults to showing every script. `undefined`/`null` means
-// unclassified (backfill hasn't reached this band yet) and always displays.
+// Script/writing-system of `name` (docs/DATA_DICTIONARY.md). Every artist
+// is always shown regardless of script — this is never a filter and never a
+// quality signal. It exists so the UI knows which names are worth fetching a
+// romanization for, to display *alongside* the native name. The user-facing
+// "Latin script only" toggle that once read this was removed in July 2026
+// (docs/DECISIONS.md); the column and the inline romanization stayed.
 export type NameScript = 'latin' | 'cjk' | 'cyrillic' | 'other' | null;
-
-export type ScriptFilter = 'all' | 'latin_only';
-
-export function passesScriptFilter(script: NameScript | undefined, filter: ScriptFilter): boolean {
-  if (filter === 'all') return true;
-  return script == null || script === 'latin';
-}
 
 // Bands whose genre placement scored below this against MusicBrainz tag
 // votes are hidden until reviewed. Null/undefined means "no tag data" (or
