@@ -43,7 +43,20 @@ app.add_middleware(
 
 
 def get_supabase() -> Client:
-    return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+    """Server-side Supabase client.
+
+    Prefers SUPABASE_SERVICE_ROLE_KEY. Row Level Security is enabled on every
+    public table (data/migrations/0004_public_table_rls.sql), and the write
+    paths here — notably the search_log insert — have no RLS policy granting
+    them to the anon role by design: the backend is trusted server-side code
+    and is meant to bypass RLS, which only the service-role key does.
+
+    Falls back to SUPABASE_KEY so existing deployments keep booting, but if
+    that value is an anon key every insert will fail with PostgREST error
+    42501. See docs/ARCHITECTURE.md.
+    """
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ["SUPABASE_KEY"]
+    return create_client(os.environ["SUPABASE_URL"], key)
 
 
 PAGE_SIZE = 1000
@@ -340,6 +353,7 @@ def band_cover(mbid: str):
         raise HTTPException(status_code=502, detail=f"MusicBrainz unavailable: {exc}") from exc
 
     cover_url = None
+    checked = True
     if rg_id:
         try:
             response = requests.get(f"https://coverartarchive.org/release-group/{rg_id}", timeout=8)
@@ -351,11 +365,27 @@ def band_cover(mbid: str):
                 )
                 if front:
                     cover_url = (front.get("thumbnails") or {}).get("250") or front.get("image")
+                    # Cover Art Archive hands back http:// URLs even over an
+                    # https request. Served as-is into an https-hosted
+                    # frontend the browser blocks them as mixed content and
+                    # every cover silently fails to load, so upgrade here.
+                    if cover_url and cover_url.startswith("http://"):
+                        cover_url = "https://" + cover_url[len("http://") :]
         except requests.RequestException:
-            cover_url = None  # Archive.org being unreachable isn't fatal — no art beats a 502.
+            # Archive.org being unreachable isn't fatal — no art beats a 502.
+            # But this is "couldn't check right now", not "checked, no art",
+            # so it must not be cached: a single transient Cover Art Archive
+            # timeout would otherwise hide real art for that artist for the
+            # rest of the process's life. Same reasoning as the
+            # MusicBrainzBusy branch above. Observed in practice — a burst of
+            # cover requests cached null for six artists that all in fact
+            # have art.
+            cover_url = None
+            checked = False
 
     result = {"cover_url": cover_url}
-    _cover_cache[mbid] = result
+    if checked:
+        _cover_cache[mbid] = result
     return result
 
 
@@ -915,9 +945,9 @@ class LyricSearchRequest(BaseModel):
     user_id: str | None = None
 
 
-def _genius_search(fragment: str, token: str) -> dict | None:
-    """The top Genius search hit for a lyric fragment (title + primary
-    artist only), or None if nothing matched."""
+def _genius_search(fragment: str, token: str) -> list[dict]:
+    """Genius search hits for a lyric fragment, best-ranked first (title +
+    primary artist metadata only — never lyric text)."""
     response = requests.get(
         f"{GENIUS_API_BASE}/search",
         params={"q": fragment},
@@ -926,7 +956,27 @@ def _genius_search(fragment: str, token: str) -> dict | None:
     )
     response.raise_for_status()
     hits = response.json().get("response", {}).get("hits", [])
-    return hits[0]["result"] if hits else None
+    return [hit["result"] for hit in hits if hit.get("result")]
+
+
+def _pick_hit(hits: list[dict], bands: list[dict]) -> tuple[dict, dict | None] | None:
+    """Choose which Genius hit to answer with, and the catalog band it maps to.
+
+    Genius ranks partly on song *title*, so a fragment that is a famous lyric
+    can be beaten by an obscure song literally named after it — "is this the
+    real life" ranks a band called Emery above Queen's "Bohemian Rhapsody".
+    For a music catalog the more useful answer is the highest-ranked hit whose
+    artist we actually hold, so we can show a real band page; only when no hit
+    matches the catalog do we fall back to Genius's own top hit.
+    """
+    if not hits:
+        return None
+    for hit in hits:
+        artist = (hit.get("primary_artist") or {}).get("name")
+        band = _match_band_by_name(artist, bands) if artist else None
+        if band is not None:
+            return hit, band
+    return hits[0], None
 
 
 def _match_band_by_name(name: str, bands: list[dict]) -> dict | None:
@@ -954,11 +1004,16 @@ def discover_lyrics(request: LyricSearchRequest):
         )
 
     try:
-        hit = _genius_search(fragment, token)
+        hits = _genius_search(fragment, token)
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"Genius unavailable: {exc}") from exc
 
-    if hit is None:
+    supabase = get_supabase()
+    genres, bands = _get_catalog(supabase)
+    tree = GenreTree(genres)
+
+    picked = _pick_hit(hits, bands)
+    if picked is None:
         return {
             "query": fragment,
             "matched_song": None,
@@ -966,14 +1021,10 @@ def discover_lyrics(request: LyricSearchRequest):
             "message": "No song found for that lyric fragment.",
         }
 
+    hit, band = picked
     song_title = hit.get("title")
     artist_name = (hit.get("primary_artist") or {}).get("name")
     matched_song = {"title": song_title, "artist_name": artist_name}
-
-    supabase = get_supabase()
-    genres, bands = _get_catalog(supabase)
-    tree = GenreTree(genres)
-    band = _match_band_by_name(artist_name, bands) if artist_name else None
 
     catalog_match = None
     message = None

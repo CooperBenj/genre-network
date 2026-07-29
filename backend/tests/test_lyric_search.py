@@ -12,7 +12,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from main import _match_band_by_name, app
+from main import _match_band_by_name, _pick_hit, app
 
 client = TestClient(app)
 
@@ -38,6 +38,40 @@ def test_match_band_by_name_is_case_and_punctuation_normalized():
     assert _match_band_by_name("Nonexistent Band", bands) is None
 
 
+def _hit(title, artist):
+    return {"title": title, "primary_artist": {"name": artist}}
+
+
+def test_pick_hit_prefers_a_hit_whose_artist_is_in_the_catalog():
+    """Genius ranks partly on song title, so its top hit is often an artist we
+    don't hold while a lower hit is one we do. Answering with the lower hit
+    lets us show a real band page instead of a dead end."""
+    bands = [{"id": "1", "name": "Queen"}]
+    hits = [_hit("Some Cover", "An Artist We Lack"), _hit("Bohemian Rhapsody", "Queen")]
+    hit, band = _pick_hit(hits, bands)
+    assert hit["title"] == "Bohemian Rhapsody"
+    assert band["id"] == "1"
+
+
+def test_pick_hit_keeps_genius_ranking_when_the_top_hit_is_in_the_catalog():
+    bands = [{"id": "1", "name": "Emery"}, {"id": "2", "name": "Queen"}]
+    hits = [_hit("Is This the Real Life", "Emery"), _hit("Bohemian Rhapsody", "Queen")]
+    hit, band = _pick_hit(hits, bands)
+    assert hit["title"] == "Is This the Real Life"
+    assert band["id"] == "1"
+
+
+def test_pick_hit_falls_back_to_the_top_hit_when_nothing_is_in_the_catalog():
+    hits = [_hit("Killa Cam", "Cam'ron"), _hit("Oh Boy", "Cam'ron")]
+    hit, band = _pick_hit(hits, [{"id": "1", "name": "Queen"}])
+    assert hit["title"] == "Killa Cam"
+    assert band is None
+
+
+def test_pick_hit_returns_none_for_no_hits():
+    assert _pick_hit([], [{"id": "1", "name": "Queen"}]) is None
+
+
 # --- live suite: real Genius API + real Supabase, no mocks -----------------
 
 pytestmark_live = pytest.mark.skipif(
@@ -48,11 +82,18 @@ pytestmark_live = pytest.mark.skipif(
 
 # Distinctive fragments from songs by artists already confirmed present in
 # this catalog (verified via earlier /discover and /bands/{mbid}/similar
-# checks this session — Beatles, Pink Floyd, Led Zeppelin, Queen, Radiohead,
-# Kinks all appeared as real results).
+# checks — Beatles, Pink Floyd, Led Zeppelin, Queen all appeared as real
+# results).
+#
+# Fragments must be distinctive *as lyrics* and not also be somebody else's
+# song title. "is this the real life" was originally used here and is a bad
+# fixture: Genius ranks partly on title, and there is a real song by Emery
+# literally called "Is This the Real Life" — which is itself in this catalog,
+# so it is a legitimate answer, not a bug. Bohemian Rhapsody is asserted via
+# a mid-song line instead, which no other track is named after.
 LIVE_CASES = [
     ("we don't need no education", "Pink Floyd"),
-    ("is this the real life", "Queen"),
+    ("scaramouche scaramouche will you do the fandango", "Queen"),
     ("let it be, let it be", "The Beatles"),
     ("stairway to heaven", "Led Zeppelin"),
 ]
