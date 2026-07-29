@@ -825,28 +825,80 @@ def discover(request: DiscoverRequest):
 # over data this project already owns, the same principle as /discover's
 # scoring. No LLM involved; nothing here can hallucinate a relationship.
 
-SIMILAR_SAME_GENRE_SCORE = 40
-SIMILAR_SAME_FAMILY_SCORE = 20
-SIMILAR_DESCRIPTOR_WEIGHT = 30
-SIMILAR_ERA_SCORE = 10
-SIMILAR_REGION_SCORE = 10
+# Genre proximity is scored by how deep the *deepest genre the two bands
+# share* sits in the tree, which is a much better proxy for real musical
+# closeness than "same node / same top-level family".
+#
+# The tree is 3 levels: Genre (1) > Subgenre (2) > Micro-genre (3). Two
+# bands both filed under "Gothic Rock" (depth 3) are genuinely close; two
+# bands whose only common ancestor is "Rock" (depth 1) share almost
+# nothing. ~30% of this catalog sits directly on a bare top-level node
+# ("Rock", "Jazz", "Hip-Hop"), so treating a depth-1 agreement as a strong
+# signal is what produced results like Bon Jovi ("Rock") being offered as
+# similar to Red Hot Chili Peppers ("Rock / Funk Rock").
+SIMILAR_SHARED_DEPTH_SCORE = {1: 30, 2: 70, 3: 100}
+
+# Secondary signals. Their combined maximum (20) is deliberately smaller
+# than the smallest gap between two proximity tiers (70 - 30 = 40), so era,
+# region and descriptor overlap can only ever re-order bands *within* the
+# same proximity tier — never promote a distant-genre band above a close
+# one. Before this, "same family + era + region" (20+10+10) summed to
+# exactly the "same genre" score (40) and popularity broke the tie, which
+# is precisely how cross-subgenre false positives got in.
+SIMILAR_DESCRIPTOR_WEIGHT = 8
+SIMILAR_ERA_SCORE = 6
+SIMILAR_REGION_SCORE = 6
+# Tie-breaker for bands classified to the same level of detail. About 30%
+# of this catalog is filed on a bare top-level node ("Jazz", "Hip-Hop"),
+# and for those every candidate ties on proximity alone, leaving popularity
+# to decide — which offered Miles Davis ("Jazz") a Drill artist filed three
+# levels deep under Hip-Hop's neighbour. Two equally-unspecific entries are
+# a more defensible pairing than one unspecific and one hyper-specialised,
+# so matching specificity breaks the tie. It is a tie-breaker, not a
+# similarity claim, which is why it is the smallest weight here.
+SIMILAR_SAME_SPECIFICITY_SCORE = 4
 MAX_SIMILAR = 8
 
 
-def _top_level_id(tree: GenreTree, genre_id: str | None) -> str | None:
+def _genre_lineage(tree: GenreTree, genre_id: str | None) -> list[str]:
+    """Ancestor ids from the top-level genre down to `genre_id` inclusive."""
     if not genre_id or genre_id not in tree.by_id:
-        return None
+        return []
+    lineage = []
     current = tree.by_id[genre_id]
-    while current.get("parent_genre_id"):
-        parent = tree.by_id.get(current["parent_genre_id"])
-        if not parent:
+    while True:
+        lineage.append(current["id"])
+        parent_id = current.get("parent_genre_id")
+        if not parent_id or parent_id not in tree.by_id or len(lineage) >= 3:
             break
-        current = parent
-    return current["id"]
+        current = tree.by_id[parent_id]
+    lineage.reverse()
+    return lineage
+
+
+def _shared_genre_depth(lineage_a: list[str], lineage_b: list[str]) -> int:
+    """Depth (1-based) of the deepest genre both lineages pass through, 0 if none."""
+    depth = 0
+    for a, b in zip(lineage_a, lineage_b):
+        if a != b:
+            break
+        depth += 1
+    return depth
+
+
+def _top_level_id(tree: GenreTree, genre_id: str | None) -> str | None:
+    lineage = _genre_lineage(tree, genre_id)
+    return lineage[0] if lineage else None
 
 
 def _compute_similar(band: dict, bands: list[dict], tree: GenreTree) -> list[dict]:
-    band_top = _top_level_id(tree, band.get("genre_id"))
+    band_lineage = _genre_lineage(tree, band.get("genre_id"))
+    # Without a genre placement there is no defensible way to call anything
+    # similar — era and region alone describe "was around at the same time,
+    # somewhere near", which is not similarity.
+    if not band_lineage:
+        return []
+
     band_tags = set(band.get("descriptor_tags") or [])
     band_start, band_end = band.get("active_start_year"), band.get("active_end_year")
 
@@ -858,14 +910,20 @@ def _compute_similar(band: dict, bands: list[dict], tree: GenreTree) -> list[dic
         if confidence is not None and confidence < 0.5:
             continue
 
-        score = 0.0
-        reasons = []
-        if band.get("genre_id") and other.get("genre_id") == band.get("genre_id"):
-            score += SIMILAR_SAME_GENRE_SCORE
-            reasons.append("same genre")
-        elif band_top and _top_level_id(tree, other.get("genre_id")) == band_top:
-            score += SIMILAR_SAME_FAMILY_SCORE
-            reasons.append("same genre family")
+        other_lineage = _genre_lineage(tree, other.get("genre_id"))
+        depth = _shared_genre_depth(band_lineage, other_lineage)
+        # A shared genre is required, not merely rewarded. Era/region/
+        # descriptor overlap can refine an ordering but must never be able
+        # to surface a band from an unrelated part of the tree on its own.
+        if depth == 0:
+            continue
+
+        score = float(SIMILAR_SHARED_DEPTH_SCORE[depth])
+        shared_genre = tree.name(band_lineage[depth - 1])
+        if other.get("genre_id") == band.get("genre_id"):
+            reasons = [f"both filed under {shared_genre}"]
+        else:
+            reasons = [f"both under {shared_genre}"]
 
         other_tags = set(other.get("descriptor_tags") or [])
         overlap = band_tags & other_tags
@@ -885,8 +943,9 @@ def _compute_similar(band: dict, bands: list[dict], tree: GenreTree) -> list[dic
             score += SIMILAR_REGION_SCORE
             reasons.append(f"also based in {band['region']}")
 
-        if score <= 0:
-            continue
+        if len(other_lineage) == len(band_lineage):
+            score += SIMILAR_SAME_SPECIFICITY_SCORE
+
         scored.append({"band": other, "score": round(score, 1), "reasons": reasons})
 
     scored.sort(key=lambda e: (-e["score"], -(e["band"].get("popularity") or 0)))
