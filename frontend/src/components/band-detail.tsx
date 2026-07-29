@@ -232,9 +232,14 @@ export function BandDetailPanel({
                 LINEUP · {data.lineup.filter((m) => m.current).length} CURRENT
               </p>
               <ul className="space-y-1.5 font-mono text-xs">
-                {data.lineup.map((member) => (
+                {/* Index is part of the key on purpose: MusicBrainz returns one
+                    relation per instrument, so the same person legitimately
+                    appears several times with identical name and (often null)
+                    begin date — name+begin collides and React then warns that
+                    members may be duplicated or dropped. */}
+                {data.lineup.map((member, i) => (
                   <li
-                    key={`${member.name}-${member.begin}`}
+                    key={`${member.name}-${member.begin}-${i}`}
                     className={`flex flex-wrap items-baseline gap-x-2 ${
                       member.current ? 'text-bone/85' : 'text-bone/40'
                     }`}
