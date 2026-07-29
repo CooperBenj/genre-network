@@ -20,7 +20,7 @@ const jetBrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Genre Network",
-  description: "An explorable archive of music taste. Dig deeper.",
+  description: "A deep catalog of music genres, subgenres, and the bands inside them.",
 };
 
 export default function RootLayout({

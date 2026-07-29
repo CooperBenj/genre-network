@@ -39,10 +39,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // /discover is the primary discovery mechanism; /graph stays reachable as
-  // a lightweight secondary browse fallback. /explore (a 3D spatial-field
-  // interface) was removed after user testing showed the interaction model
-  // didn't serve this product's actual users — see docs/DECISIONS.md.
+  // The two surfaces are /discover (search) and /graph (catalog browsing),
+  // and they link to each other in both directions. /discover is the default
+  // landing page because search is the fastest path to something to listen
+  // to. /explore (a 3D spatial-field interface) was removed after user
+  // testing showed the interaction model didn't serve this product's actual
+  // users — see docs/DECISIONS.md.
   if (user && isRoot) {
     const url = request.nextUrl.clone();
     url.pathname = '/discover';

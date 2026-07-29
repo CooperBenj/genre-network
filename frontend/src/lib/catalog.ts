@@ -1,5 +1,5 @@
-// Shared catalog types + rules used by both the /graph archive view and
-// /discover.
+// Shared catalog types + rules used by both /graph (card browsing) and
+// /discover (search).
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
 
@@ -20,6 +20,9 @@ export type BandTrivia = {
   awards?: string[];
 } | null;
 
+// Mirrors a row of GET /bands (i.e. the `bands` table — see
+// docs/DATA_DICTIONARY.md). Enrichment columns are optional because a given
+// deployment may not have run the corresponding backfill yet.
 export type Band = {
   id: string;
   name: string;
@@ -28,6 +31,10 @@ export type Band = {
   genre_id: string | null;
   popularity: number | null;
   genre_confidence?: number | null;
+  active_start_year?: number | null;
+  active_end_year?: number | null;
+  region?: string | null;
+  descriptor_tags?: string[] | null;
   trivia?: BandTrivia;
   name_script?: NameScript;
 };

@@ -1,13 +1,13 @@
 'use client';
 
-// Band dossier panel, shared by the /graph archive view and /discover:
-// identity, lifespan, lineup, sourced trivia, streaming links, the by-type
-// discography, and related artists computed from our own catalog data.
+// Band detail panel, shared by /graph and /discover: identity, lifespan,
+// lineup, sourced trivia, streaming links, the by-type discography, and
+// related artists computed from our own catalog data. Backed by
+// GET /bands/{mbid}/dossier (the endpoint name is unchanged — "dossier" is
+// just a neutral word for a detail record here).
 
 import { useEffect, useState } from 'react';
 import { API_BASE_URL } from '@/lib/catalog';
-
-export type Tier = 'SURFACE CUT' | 'DEEP CUT' | 'BURIED' | 'LOST';
 
 export type ReleaseCategory = 'album' | 'ep' | 'single' | 'live' | 'compilation' | 'other';
 
@@ -55,15 +55,6 @@ export type Dossier = {
   links: Record<string, string>;
 };
 
-export type DossierMeta = { serial: string; tier: Tier; depth: number };
-
-export const TIER_STYLE: Record<Tier, string> = {
-  'SURFACE CUT': 'text-bone/80 border-bone/30',
-  'DEEP CUT': 'text-brass border-brass/50',
-  BURIED: 'text-ember border-ember/50',
-  LOST: 'text-cold border-cold/50',
-};
-
 export const LINK_SERVICES: { key: string; label: string; search: (q: string) => string }[] = [
   { key: 'spotify', label: 'SPOTIFY', search: (q) => `https://open.spotify.com/search/${q}` },
   { key: 'apple_music', label: 'APPLE', search: (q) => `https://music.apple.com/us/search?term=${q}` },
@@ -92,9 +83,9 @@ export function formatReleaseCounts(counts: Dossier['release_counts']): string {
     .join(' · ');
 }
 
-export function BandDossierPanel({
+export function BandDetailPanel({
   bandName,
-  meta,
+  genrePath = [],
   data,
   trivia,
   musicbrainzId,
@@ -102,7 +93,8 @@ export function BandDossierPanel({
   onSelectSimilar,
 }: {
   bandName: string;
-  meta: DossierMeta | null;
+  /** Ancestor genre names, broadest first — plain context, no ranking. */
+  genrePath?: string[];
   data: Dossier | 'loading' | 'error';
   trivia?: Trivia;
   musicbrainzId?: string;
@@ -137,33 +129,31 @@ export function BandDossierPanel({
   return (
     <aside className="drawer-in fixed bottom-0 right-0 top-0 z-40 w-full max-w-md overflow-y-auto border-l border-steel bg-void/97 p-6 backdrop-blur">
       <div className="mb-6 flex items-start justify-between">
-        <div>
-          {meta && (
-            <div className="mb-1 flex items-center gap-2 font-mono text-[10px]">
-              <span className="text-bone/35">{meta.serial}</span>
-              <span className={`border px-1.5 py-0.5 tracking-widest ${TIER_STYLE[meta.tier]}`}>
-                {meta.tier}
-              </span>
-            </div>
-          )}
+        <div className="min-w-0">
+          <p className="mb-1 font-mono text-[10px] tracking-[0.3em] text-bone/35">BAND DETAILS</p>
           <h3 className="font-display text-3xl uppercase tracking-wide text-bone">{bandName}</h3>
+          {genrePath.length > 0 && (
+            <p className="mt-1 font-mono text-[10px] text-bone/40">
+              {genrePath.join(' / ').toUpperCase()}
+            </p>
+          )}
         </div>
         <button
           type="button"
           onClick={onClose}
           className="font-mono text-bone/40 hover:text-brass"
-          aria-label="Close dossier"
+          aria-label="Close band details"
         >
           [x]
         </button>
       </div>
 
       {data === 'loading' && (
-        <p className="cursor-blink font-mono text-xs text-bone/50">PULLING FILE FROM ARCHIVE</p>
+        <p className="cursor-blink font-mono text-xs text-bone/50">LOADING DETAILS</p>
       )}
       {data === 'error' && (
         <p className="font-mono text-xs text-ember">
-          FILE CORRUPTED — the archive could not retrieve this dossier right now.
+          Could not load details for this band right now.
         </p>
       )}
 
@@ -184,12 +174,6 @@ export function BandDossierPanel({
                 {[data.begin_area, data.area].filter(Boolean).join(', ') || 'UNKNOWN'}
               </dd>
             </div>
-            {meta && (
-              <div>
-                <dt className="text-bone/35">EXTRACTED AT</dt>
-                <dd className="text-brass">-{meta.depth}m</dd>
-              </div>
-            )}
           </dl>
 
           {trivia && (trivia.founded_year || trivia.founded_place || trivia.awards?.length) && (

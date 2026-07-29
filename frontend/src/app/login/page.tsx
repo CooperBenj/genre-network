@@ -53,7 +53,7 @@ function LoginForm() {
       <div className="w-full max-w-sm border border-steel bg-gradient-to-b from-slab to-void p-8">
         <p className="mb-1 font-display text-2xl tracking-[0.25em] text-bone">GENRE//NET</p>
         <p className="mb-8 font-mono text-[10px] tracking-[0.35em] text-bone/40">
-          THE ARCHIVE — CREDENTIALS REQUIRED
+          SIGN IN TO CONTINUE
         </p>
         <div className="flex flex-col gap-3">
           <input
@@ -99,8 +99,8 @@ function LoginForm() {
           </div>
         </div>
       </div>
-      <div className="archive-grain" />
-      <div className="archive-vignette" />
+      <div className="film-grain" />
+      <div className="page-vignette" />
     </div>
   );
 }
