@@ -6,8 +6,49 @@
 // GET /bands/{mbid}/dossier (the endpoint name is unchanged — "dossier" is
 // just a neutral word for a detail record here).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { API_BASE_URL } from '@/lib/catalog';
+
+/** Freeze the page behind an open overlay and put the reader back exactly
+ * where they were when it closes.
+ *
+ * Without this the drawer costs the user their place three separate ways,
+ * all measured: the page jumps on open (scrollY 1400 -> 238), the page
+ * scrolls behind the drawer if you use the wheel over it (328 -> 1228), and
+ * closing therefore lands you somewhere you never were. Pinning `body` with
+ * `position: fixed` at a negative offset is what actually holds the
+ * viewport still — `overflow: hidden` alone does not prevent the jump. */
+function useFrozenBackground(): void {
+  const scrollYRef = useRef(0);
+
+  useEffect(() => {
+    scrollYRef.current = window.scrollY;
+    const { body } = document;
+    const previous = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+    };
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollYRef.current}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+
+    return () => {
+      body.style.position = previous.position;
+      body.style.top = previous.top;
+      body.style.left = previous.left;
+      body.style.right = previous.right;
+      body.style.width = previous.width;
+      // `auto` so restoring the position isn't animated by any global
+      // scroll-behavior, which would read as a second unwanted jump.
+      window.scrollTo({ top: scrollYRef.current, behavior: 'auto' });
+    };
+  }, []);
+}
 
 export type ReleaseCategory = 'album' | 'ep' | 'single' | 'live' | 'compilation' | 'other';
 
@@ -106,6 +147,19 @@ export function BandDetailPanel({
 
   const [similar, setSimilar] = useState<SimilarArtist[] | 'loading' | 'error'>('loading');
 
+  useFrozenBackground();
+
+  // Escape closes, from anywhere on the page — the drawer is an overlay, so
+  // the usual overlay dismissal has to work or it reads as a page you have
+  // to navigate back out of.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   useEffect(() => {
     if (!musicbrainzId) return;
     let cancelled = false;
@@ -127,7 +181,21 @@ export function BandDetailPanel({
   }, [musicbrainzId]);
 
   return (
-    <aside className="drawer-in fixed bottom-0 right-0 top-0 z-40 w-full max-w-md overflow-y-auto border-l border-steel bg-void/97 p-6 backdrop-blur">
+    <>
+      {/* Click-outside-to-dismiss, and a visual cue that the page underneath
+          is still there and still where you left it. */}
+      <div
+        data-detail-backdrop
+        onClick={onClose}
+        aria-hidden="true"
+        className="fixed inset-0 z-30 bg-void/60 backdrop-blur-[2px]"
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${bandName} — band details`}
+        className="drawer-in fixed bottom-0 right-0 top-0 z-40 w-full max-w-md overflow-y-auto border-l border-steel bg-void/97 p-6 backdrop-blur"
+      >
       <div className="mb-6 flex items-start justify-between">
         <div className="min-w-0">
           <p className="mb-1 font-mono text-[10px] tracking-[0.3em] text-bone/35">BAND DETAILS</p>
@@ -320,8 +388,9 @@ export function BandDetailPanel({
               ))}
             </ul>
           )}
-        </div>
-      )}
-    </aside>
+          </div>
+        )}
+      </aside>
+    </>
   );
 }
