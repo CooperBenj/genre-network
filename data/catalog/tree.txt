@@ -1,0 +1,358 @@
+Rock
+  Classic Rock
+    Rock and Roll
+    Rockabilly
+    Heartland Rock
+    Arena Rock: arena rock, aor
+    Southern Rock
+  Hard Rock
+    Glam Rock
+    Boogie Rock
+  Blues Rock
+  Folk Rock
+    Roots Rock
+    Acoustic Rock
+    Country Rock
+  Soft Rock
+    Piano Rock
+    Pop Rock
+  Psychedelic Rock: psychedelic rock, acid rock, psychedelic
+    Space Rock
+  Progressive Rock: progressive rock, crossover prog
+    Symphonic Prog: symphonic prog, symphonic rock
+    Krautrock
+    Jazz Rock
+  Garage Rock
+    Garage Rock Revival
+    Surf Rock
+  Art Rock
+    Experimental Rock
+    Noise Rock
+    Math Rock
+    Post-Rock
+Electronic: electronic, electronica
+  House
+    Deep House
+    Tech House
+    Acid House
+    Chicago House
+    Progressive House
+    Electro House
+    Melodic House
+    Tropical House
+  Techno
+    Minimal Techno
+    Acid Techno
+    Dub Techno
+    Industrial Techno
+  Trance
+    Progressive Trance
+  Drum and Bass: drum and bass, jungle
+    Liquid Funk
+    Neurofunk
+    Breakcore
+    Drill and Bass
+  Dubstep & Bass: dubstep, future bass
+    UK Garage
+    Trap EDM
+  IDM: idm, glitch
+    Experimental Electronic
+    Folktronica
+  Downtempo: downtempo, chillout
+    Trip Hop
+    Chillwave
+    Vaporwave: vaporwave, slushwave, mallsoft, barber beats
+  Dance: dance, edm, club, rave
+    Eurodance: eurodance, euro house
+    Hi-NRG
+    Electroclash
+  Synthwave
+  Electro
+  Breakbeat: breakbeat, breaks
+Jazz
+  Swing & Big Band: swing, big band
+    Dixieland
+    Gypsy Jazz
+  Bebop
+    Hard Bop
+    Post-Bop
+    Cool Jazz
+  Vocal Jazz
+    Jazz Pop
+  Jazz Fusion
+    Jazz-Funk
+    Acid Jazz
+    Soul Jazz
+    Smooth Jazz
+    Contemporary Jazz
+  Free Jazz
+    Avant-Garde Jazz
+    Spiritual Jazz
+    Free Improvisation
+  Latin Jazz
+    Afro-Cuban Jazz
+Hip-Hop: hip hop
+  East Coast Hip-Hop: east coast hip hop
+    Boom Bap
+  West Coast Hip-Hop: west coast hip hop
+    G-Funk
+    Chicano Rap
+  Southern Hip-Hop: southern hip hop
+    Trap
+    Crunk
+    Cloud Rap
+  Gangsta Rap
+    Hardcore Hip-Hop: hardcore hip hop, horrorcore
+  Conscious Hip-Hop: conscious hip hop, political hip hop
+    Jazz Rap
+  Alternative Hip-Hop: alternative hip hop, underground hip hop
+    Experimental Hip-Hop: experimental hip hop, abstract hip hop
+    Instrumental Hip-Hop: instrumental hip hop, turntablism
+  Pop Rap
+    Emo Rap
+  Old School Hip-Hop: old school hip hop
+Metal
+  Heavy Metal
+    Glam Metal
+    Power Metal
+    Speed Metal
+  Thrash Metal: thrash metal, crossover thrash
+    Groove Metal
+  Death Metal
+    Melodic Death Metal
+    Technical Death Metal
+    Grindcore
+  Black Metal
+    Atmospheric Black Metal
+  Doom Metal
+    Death-Doom: death-doom metal
+    Sludge Metal
+    Stoner Metal
+    Gothic Metal
+  Progressive Metal
+    Djent
+    Post-Metal
+    Symphonic Metal
+  Alternative Metal
+    Nu Metal
+    Funk Metal
+    Industrial Metal
+  Metalcore
+    Melodic Metalcore
+    Deathcore
+    Mathcore
+Classical: classical, western classical
+  Baroque
+  Romantic: romantic classical
+  Opera
+  Orchestral
+    Symphony
+    Concerto
+  Modern Classical: modern classical, contemporary classical
+    Minimalism: minimalism, post-minimalism
+    Neoclassicism: neoclassicism, post-classical, cinematic classical
+    Musique Concrète: musique concrète, tape music, electroacoustic
+Folk
+  Singer-Songwriter
+    Anti-Folk
+  Contemporary Folk
+    Indie Folk
+    Chamber Folk
+    Freak Folk: freak folk, avant-folk
+    Psychedelic Folk
+    Progressive Folk
+  Traditional Folk: appalachian folk, old-time, traditional folk
+  Celtic
+    Irish Folk
+R&B: r&b
+  Contemporary R&B: contemporary r&b
+    New Jack Swing
+    Hip-Hop Soul: hip hop soul
+    Trap Soul
+  Alternative R&B: alternative r&b
+  Doo-Wop
+  New Orleans R&B: new orleans r&b
+    Zydeco
+    Swamp Pop
+Punk
+  Punk Rock
+    Proto-Punk
+    Street Punk: street punk, oi
+    Anarcho-Punk
+    Crust Punk
+    Riot Grrrl
+  Hardcore Punk
+    Post-Hardcore
+    Melodic Hardcore
+    Beatdown: beatdown hardcore
+    Powerviolence
+  Pop Punk
+    Easycore
+    Skate Punk
+  Post-Punk
+    Gothic Rock
+    Dance-Punk
+    Art Punk
+    No Wave
+    Post-Punk Revival
+  Emo
+    Midwest Emo
+    Emo Pop
+  Ska
+    Ska Punk
+    Third Wave Ska
+  Folk Punk
+    Celtic Punk
+    Cowpunk
+    Psychobilly
+Ambient
+  Dark Ambient
+    Ritual Ambient
+    Death Industrial
+  Drone
+    Lowercase: lowercase, microsound
+  Space Ambient
+    Berlin School: berlin school, progressive electronic
+  New Age
+  Ambient Techno
+    Ambient Dub
+  Ambient Pop
+  Noise
+    Sound Art
+    Industrial: industrial, post-industrial, electro-industrial
+Country
+  Traditional Country: traditional country, classic country
+    Honky Tonk
+    Western Swing
+    Nashville Sound
+  Outlaw Country
+    Red Dirt
+  Country Pop
+    Contemporary Country
+  Alternative Country
+    Americana
+    Gothic Country
+  Bluegrass
+    Progressive Bluegrass
+Reggae
+  Roots Reggae
+  Rocksteady
+  Dub
+  Dancehall
+  Lovers Rock
+  Reggae Pop: reggae-pop, reggae rock
+Blues
+  Delta Blues
+    Acoustic Blues
+    Country Blues
+    Piedmont Blues
+  Electric Blues
+    Chicago Blues
+    Texas Blues: texas blues, electric texas blues
+  Louisiana Blues
+    Swamp Blues
+    New Orleans Blues
+  Jump Blues
+    Piano Blues
+    Boogie
+  Soul Blues
+Soul
+  Southern Soul
+    Deep Soul
+  Motown
+  Smooth Soul
+    Quiet Storm
+    Philly Soul
+    Chicago Soul
+  Neo Soul
+  Pop Soul
+    Blue-Eyed Soul
+    Northern Soul
+  Psychedelic Soul
+  Gospel
+Pop
+  Dance-Pop
+    Europop
+    Freestyle
+  Synth-Pop
+    Electropop
+    Indietronica
+    Sophisti-Pop
+  Art Pop
+    Baroque Pop
+    Chamber Pop
+    Progressive Pop
+    Hyperpop
+  Psychedelic Pop
+    Sunshine Pop
+  Teen Pop
+    Bubblegum Pop
+  Traditional Pop
+    Easy Listening: easy listening, lounge
+    Ballad
+  Power Pop
+    Britpop: britpop, post-britpop
+  J-Pop
+Indie
+  Indie Rock
+    Slacker Rock
+    Jangle Pop
+    Paisley Underground
+    Lo-Fi
+  Indie Pop
+    Twee Pop
+    Bedroom Pop
+  Dream Pop
+    Shoegaze
+    Noise Pop
+    Ethereal Wave
+Alternative
+  Alternative Rock
+    Grunge
+    Post-Grunge
+  Alternative Pop
+  Alternative Dance
+    Dance-Rock: dance-rock, electronic rock
+  New Wave
+    Dark Wave
+  Experimental
+    Avant-Garde
+    Neo-Psychedelia
+  Rap Rock
+  Stoner Rock
+Funk
+  P-Funk
+  Funk Rock
+  Electro-Funk
+    Synth Funk
+    Boogaloo
+  Disco
+  Jam Band
+Latin
+  Latin Pop
+    Latin Ballad: latin ballad, canción melódica
+    Bolero
+  Latin Rock
+  Reggaeton
+    Latin Trap: trap latino
+  Salsa
+  Bachata
+  Cumbia
+  Regional Mexicano
+    Ranchera
+    Norteño
+    Mariachi
+    Banda: banda sinaloense
+    Tejano
+  Bossa Nova
+    MPB
+World
+  Afrobeat
+    Highlife
+    Mbalax
+  Calypso
+  Flamenco
+  Klezmer
+  Chanson: chanson française
+  South Asian: filmi, bhangra
+  World Fusion
