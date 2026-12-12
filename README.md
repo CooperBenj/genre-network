@@ -1,45 +1,34 @@
 # Genre Network
 
-A music discovery tool for people who think "Rock" is a useless label.
+A personal music discovery tool. Pick a genre, drill down into the styles
+inside it, save artists, mark what you've listened to, and see how much of the
+tree you've explored.
 
-Search for music the way you'd describe it to a friend — *"gritty early 80s
-UK punk"*, *"mellow jazz from the 1950s"* — and get back real artists with
-the reason each one matched. Or paste a line of lyrics and find out what the
-song is. Or just browse: 20 top-level genres, opening into subgenres, opening
-into the artists inside them.
+4,058 artists from MusicBrainz, arranged in a three-level genre tree.
 
-Every artist has a detail page with their full lineup and who played what,
-their discography split by albums/EPs/singles/live records, related artists
-worked out from the genre tree, and links out to Spotify, Apple Music,
-YouTube, Bandcamp and SoundCloud.
+**Stack:** Next.js 16, React 19, Tailwind 4, Supabase (auth and Postgres with
+row-level security), deployed on Vercel.
 
-It doesn't play music. It tells you what to go and listen to, and why.
+## Setup
 
-Built on 4,058 artists across 661 genres, sourced from MusicBrainz.
+1. Create a Supabase project and run `supabase/schema.sql` in its SQL editor.
+2. In Supabase, under Authentication, turn **Confirm email** off (the built-in
+   mail service is heavily rate limited) and set the Site URL to the deployed
+   address.
+3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_KEY` (see
+   `frontend/.env.example`) in Vercel and in `frontend/.env.local`.
+4. `cd frontend && npm install && npm run dev`
 
-**Status: MVP complete, paused (July 2026).** It works and it's deployed.
-There's no active roadmap — see [docs/ROADMAP.md](./docs/ROADMAP.md).
+`/api/keepalive` reports whether the database is reachable.
 
-## How it works, briefly
+## Catalog
 
-Natural-language search uses the AI as a *query planner*, never as an
-oracle: it turns your sentence into a structured genre/era/region/mood plan
-constrained to vocabulary that actually exists in the database, and then
-ordinary code runs that as a scored SQL query. You can see the plan it
-produced. Nothing shown about an artist is generated text — facts come from
-MusicBrainz and Wikidata or they don't appear at all.
+The catalog is a static file, so browsing needs no database. Edit
+`data/catalog/tree.txt` and run `python3 data/catalog/build_catalog.py` to
+rebuild `frontend/src/data/catalog.json`. The script reads a local, uncommitted
+MusicBrainz cache in `data/cleaning/.mb_cache/`.
 
-## Documentation
-- [docs/PRD.md](./docs/PRD.md) — what it does, who for, and its known limitations
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — the system as actually built
-- [docs/DECISIONS.md](./docs/DECISIONS.md) — the decision log, including what was built and then cut
-- [docs/ROADMAP.md](./docs/ROADMAP.md) — what shipped, phase by phase
-- [docs/DATA_DICTIONARY.md](./docs/DATA_DICTIONARY.md) — the live schema
-- [docs/API.md](./docs/API.md) — the API surface
-- [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md) — local setup
+## Older code
 
-## Structure
-- `frontend/` — Next.js app (`/discover` search, `/graph` browsing)
-- `backend/` — FastAPI service
-- `data/` — ingestion, cleaning, and versioned SQL migrations
-- `docs/` — this documentation set
+`backend/`, the rest of `data/`, and `docs/` belong to the earlier version and
+are not used by the current app.

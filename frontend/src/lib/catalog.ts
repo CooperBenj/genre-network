@@ -1,57 +1,61 @@
-// Shared catalog types + rules used by both /graph (card browsing) and
-// /discover (search).
+// The whole catalog is a static file built by data/catalog/build_catalog.py.
+// Import this from server components only, so it never ships to the browser.
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+import data from '@/data/catalog.json';
 
-export type Genre = {
-  id: string;
-  name: string;
-  parent_genre_id: string | null;
-};
+export type Genre = { slug: string; name: string; parent: string | null };
 
-// Sourced (never LLM-generated) facts from Wikidata — see
-// data/cleaning/enrich_band_trivia.py. Structurally the same shape as
-// band-detail.tsx's `Trivia`, defined separately here to avoid a circular
-// import (band-detail.tsx already imports API_BASE_URL from this file).
-export type BandTrivia = {
-  wikidata_qid?: string;
-  founded_year?: number;
-  founded_place?: string;
-  awards?: string[];
-} | null;
-
-// Mirrors a row of GET /bands (i.e. the `bands` table — see
-// docs/DATA_DICTIONARY.md). Enrichment columns are optional because a given
-// deployment may not have run the corresponding backfill yet.
-export type Band = {
+export type Artist = {
   id: string;
   name: string;
   country: string | null;
-  musicbrainz_id: string;
-  genre_id: string | null;
-  popularity: number | null;
-  genre_confidence?: number | null;
-  active_start_year?: number | null;
-  active_end_year?: number | null;
-  region?: string | null;
-  descriptor_tags?: string[] | null;
-  trivia?: BandTrivia;
-  name_script?: NameScript;
+  type: string | null;
+  from: number | null;
+  to: number | null;
+  rank: number;
+  tags: string[];
+  genres: string[];
 };
 
-// Script/writing-system of `name` (docs/DATA_DICTIONARY.md). Every artist
-// is always shown regardless of script — this is never a filter and never a
-// quality signal. It exists so the UI knows which names are worth fetching a
-// romanization for, to display *alongside* the native name. The user-facing
-// "Latin script only" toggle that once read this was removed in July 2026
-// (docs/DECISIONS.md); the column and the inline romanization stayed.
-export type NameScript = 'latin' | 'cjk' | 'cyrillic' | 'other' | null;
+export const genres = data.genres as Genre[];
+/** Already sorted, best known first. */
+export const artists = data.artists as Artist[];
 
-// Bands whose genre placement scored below this against MusicBrainz tag
-// votes are hidden until reviewed. Null/undefined means "no tag data" (or
-// the column doesn't exist yet) — those stay visible.
-export const MIN_GENRE_CONFIDENCE = 0.5;
+const genreBySlug = new Map(genres.map((g) => [g.slug, g]));
+const artistById = new Map(artists.map((a) => [a.id, a]));
 
-export function hasConfidentGenre(band: Band): boolean {
-  return band.genre_confidence == null || band.genre_confidence >= MIN_GENRE_CONFIDENCE;
+export const getGenre = (slug: string) => genreBySlug.get(slug);
+export const getArtist = (id: string) => artistById.get(id);
+export const childrenOf = (slug: string | null) => genres.filter((g) => g.parent === slug);
+export const artistsIn = (slug: string) => artists.filter((a) => a.genres.includes(slug));
+
+/** Top-level genre first, ending with the genre itself. */
+export function pathTo(genre: Genre): Genre[] {
+  const parent = genre.parent ? getGenre(genre.parent) : undefined;
+  return parent ? [...pathTo(parent), genre] : [genre];
+}
+
+const regions = new Intl.DisplayNames(['en'], { type: 'region' });
+const NOT_COUNTRIES: Record<string, string> = { XW: 'Worldwide', XE: 'Europe', SU: 'Soviet Union' };
+
+export function describe(artist: Artist): string {
+  const code = artist.country;
+  const place = code ? (NOT_COUNTRIES[code] ?? regions.of(code)) : null;
+  const years = artist.from ? `${artist.from}–${artist.to ?? ''}` : null;
+  return [place, years].filter(Boolean).join(' · ');
+}
+
+const fold = (text: string) =>
+  text
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase();
+
+export function search(query: string) {
+  const q = fold(query.trim());
+  if (q.length < 2) return { genres: [], artists: [] };
+  return {
+    genres: genres.filter((g) => fold(g.name).includes(q)).slice(0, 30),
+    artists: artists.filter((a) => fold(a.name).includes(q)).slice(0, 60),
+  };
 }
