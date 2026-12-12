@@ -24,7 +24,7 @@ export function GenreGrid({ genres }: { genres: Genre[] }) {
 
 export function ArtistList({ artists }: { artists: Artist[] }) {
   return (
-    <ul className="divide-y divide-line rounded-lg border border-line bg-white">
+    <ul className="divide-y divide-line rounded-lg border border-line bg-card">
       {artists.map((artist) => (
         <li key={artist.id}>
           <Link href={`/artists/${artist.id}`} className="flex justify-between gap-4 px-4 py-2.5 hover:bg-hover">

@@ -1,12 +1,13 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-page: #fafafa;
-  --color-ink: #18181b;
-  --color-muted: #63636b;
-  --color-line: #e4e4e7;
-  --color-hover: #f4f4f5;
-  --color-accent: #4f46e5;
+  --color-page: #f7f0e1;
+  --color-ink: #2b2118;
+  --color-muted: #6d6255;
+  --color-line: #e6d9bf;
+  --color-hover: #f4e8d0;
+  --color-accent: #c2410c;
+  --color-card: #fffaf0;
 }
 
 body {
@@ -26,19 +27,20 @@ body {
     @apply cursor-pointer text-muted hover:text-ink;
   }
   .btn {
-    @apply inline-flex cursor-pointer items-center justify-center rounded-md border border-line bg-white px-3.5 py-1.5 text-sm font-medium hover:bg-hover disabled:cursor-default disabled:opacity-50;
+    @apply inline-flex cursor-pointer items-center justify-center rounded-md border border-line bg-card px-3.5 py-1.5 text-sm font-medium hover:bg-hover disabled:cursor-default disabled:opacity-50;
   }
   .btn-primary {
-    @apply border-accent bg-accent text-white hover:bg-accent hover:opacity-90;
+    @apply border-transparent text-white hover:opacity-90;
+    background: linear-gradient(100deg, #c2410c, #be185d);
   }
   .input {
-    @apply w-full rounded-md border border-line bg-white px-3 py-2 text-sm outline-none focus:border-accent;
+    @apply w-full rounded-md border border-line bg-card px-3 py-2 text-sm outline-none focus:border-accent;
   }
   .field {
     @apply flex flex-col gap-1 text-sm font-medium;
   }
   .card {
-    @apply rounded-lg border border-line bg-white p-4 hover:border-accent;
+    @apply rounded-lg border border-line bg-card p-4 hover:border-accent;
   }
   .error {
     @apply text-sm text-red-700;

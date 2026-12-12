@@ -107,7 +107,7 @@ export function Profile({ genres }: { genres: Genre[] }) {
           </p>
         )}
         {saved && saved.length > 0 && (
-          <ul className="divide-y divide-line rounded-lg border border-line bg-white">
+          <ul className="divide-y divide-line rounded-lg border border-line bg-card">
             {saved.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
                 {item.artist_id ? (
