@@ -52,6 +52,11 @@ def year(value: str | None) -> int | None:
     return int(value[:4]) if value and value[:4].isdigit() else None
 
 
+def is_latin(name: str) -> bool:
+    """True when every letter is from the Latin alphabet (accents included)."""
+    return all(unicodedata.name(c, "").startswith(("LATIN", "FULLWIDTH LATIN")) for c in name if c.isalpha())
+
+
 def main() -> None:
     nodes = load_tree()
     parent = {n["slug"]: n["parent"] for n in nodes}
@@ -60,6 +65,8 @@ def main() -> None:
     artists = []
     for path in sorted(CACHE.glob("*.json")):
         raw = json.loads(path.read_text())
+        if not is_latin(raw["name"]):
+            continue
         voted = [t for t in raw.get("genres") or [] if t.get("count", 0) > 0]
         voted = voted or [t for t in raw.get("tags") or [] if t.get("count", 0) > 0]
         voted.sort(key=lambda t: (-t["count"], t["name"]))

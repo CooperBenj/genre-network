@@ -15,7 +15,7 @@ export function Header() {
   }
 
   return (
-    <header className="border-b border-line bg-white">
+    <header className="border-b border-line bg-card">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm">
         <Link href="/" className="text-base font-semibold">
           Genre Network
