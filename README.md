@@ -1,34 +1,38 @@
 # Genre Network
 
-A personal music discovery tool. Pick a genre, drill down into the styles
-inside it, save artists, mark what you've listened to, and see how much of the
-tree you've explored.
+Pick a genre. Narrow it until it means something. Save the artists. That is the whole product.
 
-4,058 artists from MusicBrainz, arranged in a three-level genre tree.
+Live: https://genre-network.vercel.app
 
-**Stack:** Next.js 16, React 19, Tailwind 4, Supabase (auth and Postgres with
-row-level security), deployed on Vercel.
+As of December 2026: 3,961 artists, 357 genres, 20 of them top level.
 
-## Setup
+## What it does
 
-1. Create a Supabase project and run `supabase/schema.sql` in its SQL editor.
-2. In Supabase, under Authentication, turn **Confirm email** off (the built-in
-   mail service is heavily rate limited) and set the Site URL to the deployed
-   address.
-3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_KEY` (see
-   `frontend/.env.example`) in Vercel and in `frontend/.env.local`.
+- Browse genres down to three levels, no account needed.
+- Open an artist: country, years, genres, similar artists, links to listen elsewhere.
+- With an account: save artists, add ones the catalog lacks, mark them listened, see which genres you have opened.
+
+It plays no music. Other companies have that covered.
+
+## How it works
+
+The catalog is a JSON file built ahead of time from MusicBrainz data. Accounts and saved items live in Supabase. Vercel serves the site. There is no application server to fall asleep.
+
+Next.js 16, React 19, Tailwind 4, Supabase, Vercel.
+
+## Run it
+
+1. Create a Supabase project. Run `supabase/schema.sql` in its SQL editor.
+2. Turn off email confirmation under Authentication.
+3. Copy `frontend/.env.example` to `frontend/.env.local` and fill it in.
 4. `cd frontend && npm install && npm run dev`
 
-`/api/keepalive` reports whether the database is reachable.
+## Docs
 
-## Catalog
-
-The catalog is a static file, so browsing needs no database. Edit
-`data/catalog/tree.txt` and run `python3 data/catalog/build_catalog.py` to
-rebuild `frontend/src/data/catalog.json`. The script reads a local, uncommitted
-MusicBrainz cache in `data/cleaning/.mb_cache/`.
-
-## Older code
-
-`backend/`, the rest of `data/`, and `docs/` belong to the earlier version and
-are not used by the current app.
+- [Product](docs/PRD.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Decisions](docs/DECISIONS.md)
+- [Data](docs/DATA_DICTIONARY.md)
+- [Routes](docs/API.md)
+- [Contributing](docs/CONTRIBUTING.md)
+- [Roadmap](docs/ROADMAP.md)
