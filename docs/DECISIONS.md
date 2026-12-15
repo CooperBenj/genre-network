@@ -20,6 +20,8 @@ What was chosen, and what it replaced.
 
 **AI search back, without a server.** One Next.js route asks the AI for a plan constrained to the catalog's own vocabulary, then plain code runs it. The AI never picks the artists, so it cannot invent one. Signed in only, 20 a day, so a public link cannot run up the bill.
 
+**AI search on the cheapest model, with a free backup.** A smaller model instead of a larger one: turning a sentence into a plan is a small job. Keyword matching takes over when the key is missing or out of credit, so search never looks broken.
+
 **Catalog build became a pipeline.** Extract, transform, quality gates, load, with a quarantine and a run report. The old single script read a cache nothing could rebuild. The first run of the gates caught a wrong rule (a year floor of 1800 that failed Bach); the rule was fixed, not the data.
 
 **July code deleted.** `backend/` and the old `data/` scripts are in git history before December 14, 2026.
