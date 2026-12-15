@@ -3,10 +3,14 @@
 December 2026.
 
 ```
-Batch (run by hand)
+Batch, by hand: the catalog
   MusicBrainz API -> extract -> raw JSON -> transform -> quality gates -> catalog.json (committed)
-                                                │
-                                                └-> last_run.json: counts, quarantine, gate results
+                                 │                           └-> last_run.json
+                                 └-> load_artists -> warehouse raw.mb_artist
+
+Batch, daily on GitHub Actions: releases
+  MusicBrainz search + browse -> ingest_releases -> warehouse raw.mb_release_group
+                                        └-> ops: runs, watermarks, checks, rotation state
 
 Online
   browser -> Next.js on Vercel (pages rendered from catalog.json)
@@ -25,6 +29,24 @@ Online
 4. **Load.** Writes `frontend/src/data/catalog.json`. Every run writes `data/pipeline/last_run.json`, pass or fail.
 
 The output is committed. Only server code imports it, so browsers never download the whole thing.
+
+## Warehouse
+
+Postgres in the same Supabase project, in schemas the public API does not expose. Tables are created by numbered files in `data/warehouse/migrations/`, applied once each by `migrate.py`.
+
+- `raw`: source records exactly as received, append-only. A record is stored again only when its content changed, judged by a hash of the fields that matter, so reruns add nothing and every past version is kept.
+- `ops`: the pipeline's own records. Each run with its metrics and error, the incremental watermark, check results, and when each artist was last read in full.
+
+## Release ingestion
+
+`ingest_releases.py`, daily at 09:17 UTC from `.github/workflows/pipeline.yml`. Two passes:
+
+1. **Incremental.** Searches MusicBrainz for albums, EPs and singles by catalog artists, 40 artists per query, dated from the last watermark minus 14 days (entries are often added late) to 60 days ahead (announced releases). About 100 requests. The watermark only moves when the run's checks pass.
+2. **Reconcile.** Reads the complete release list of the artists checked longest ago, until a request budget runs out. This catches anything the date window cannot see, and on a new database it is the backfill.
+
+MusicBrainz allows about one request a second and often answers "busy". The client paces every request and backs off up to about five minutes before failing. Search returns at most 500 results per query; a batch over that is split in half until it fits.
+
+What to do when something breaks is in the [Runbook](RUNBOOK.md).
 
 ## Site
 
