@@ -41,7 +41,7 @@ Postgres in the same Supabase project, in schemas the public API does not expose
 
 `ingest_releases.py`, daily at 09:17 UTC from `.github/workflows/pipeline.yml`. Two passes:
 
-1. **Incremental.** Searches MusicBrainz for albums, EPs and singles by catalog artists, 40 artists per query, dated from the last watermark minus 14 days (entries are often added late) to 60 days ahead (announced releases). About 100 requests. The watermark only moves when the run's checks pass.
+1. **Incremental.** Searches MusicBrainz for albums, EPs and singles by catalog artists, 80 artists per query, dated from the last watermark minus 14 days (entries are often added late) to 60 days ahead (announced releases). About 50 requests, saved batch by batch so a run that dies halfway keeps its work. The watermark only moves when every batch is in and the checks pass.
 2. **Reconcile.** Reads the complete release list of the artists checked longest ago, until a request budget runs out. This catches anything the date window cannot see, and on a new database it is the backfill.
 
 MusicBrainz allows about one request a second and often answers "busy". The client paces every request and backs off up to about five minutes before failing. Search returns at most 500 results per query; a batch over that is split in half until it fits.
