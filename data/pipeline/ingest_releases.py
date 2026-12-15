@@ -4,8 +4,8 @@
     python3 data/pipeline/ingest_releases.py --mode incremental
     python3 data/pipeline/ingest_releases.py --mode reconcile --budget 2000   # backfill faster
 
-Incremental: MusicBrainz search for release groups by catalog artists (40
-artists per query, about 100 queries) dated inside a window. The window runs from the
+Incremental: MusicBrainz search for release groups by catalog artists (80
+artists per query, about 50 queries) dated inside a window. The window runs from the
 last successful watermark minus LOOKBACK_DAYS (entries are often added late)
 to today plus LOOKAHEAD_DAYS (announced releases). The watermark only moves
 when the run succeeds, so a failed day is picked up by the next run.
@@ -40,7 +40,7 @@ def catalog_artist_ids(conn) -> set[str]:
 
 
 SEARCH_CAP = 500  # MusicBrainz search returns at most 500 results per query
-BATCH = 40  # artist ids per search query
+BATCH = 80  # artist ids per search query (about 50 queries for the catalog)
 
 
 def search_artists(mb: MusicBrainz, artist_ids: list[str], start: date, end: date) -> tuple[list[dict], bool]:
@@ -74,20 +74,21 @@ def incremental(conn, mb: MusicBrainz, run: dict, today: date) -> None:
     row = conn.execute("select value from ops.watermarks where job = %s", (JOB,)).fetchone()
     start, end = search_window(row[0] if row else None, today)
     artists = sorted(catalog_artist_ids(conn))
-    found, short = [], 0
+    artist_set = set(artists)
+    seen: set[str] = set()
+    short, totals = 0, {"new": 0, "changed": 0}
     for i in range(0, len(artists), BATCH):
         items, complete = search_artists(mb, artists[i : i + BATCH], start, end)
-        found += items
         short += not complete
-        run.update(batches_done=i // BATCH + 1, requests=mb.requests, retries=mb.retried)  # visible if the run fails
-    found = list({rg["id"]: rg for rg in found if rg.get("id")}.values())  # collaborations appear in two batches
-    artist_set = set(artists)
-    kept = [rg for rg in found if credited_artists(rg) & artist_set]
-    loaded = load_raw(conn, "raw.mb_release_group", "release_group_id", release_records(kept), run["run_id"], "search")
-
-    run.update(window=f"{start}..{end}", scanned=len(found), kept=len(kept), **{f"incremental_{k}": v for k, v in loaded.items()})
+        kept = [rg for rg in items if credited_artists(rg) & artist_set]
+        loaded = load_raw(conn, "raw.mb_release_group", "release_group_id", release_records(kept), run["run_id"], "search")
+        conn.commit()  # save each batch: a run that dies at batch 30 keeps batches 1-29
+        totals = {k: totals[k] + loaded[k] for k in totals}
+        seen.update(rg["id"] for rg in kept if rg.get("id"))
+        run.update(batches_done=i // BATCH + 1, requests=mb.requests, retries=mb.retried)
+    run.update(window=f"{start}..{end}", releases_in_window=len(seen), **{f"incremental_{k}": v for k, v in totals.items()})
     # ~4,000 artists over a 75-day window always have some releases; zero means a broken query or source.
-    ok = record_check(conn, run["run_id"], "search returned results", len(found) > 0, f"{len(found)} release groups in window")
+    ok = record_check(conn, run["run_id"], "search returned results", len(seen) > 0, f"{len(seen)} release groups in window")
     ok &= record_check(conn, run["run_id"], "search read every page", short == 0, f"{short} incomplete batches" if short else "")
     conn.commit()  # keep the loaded rows and check results even if a check failed
     if not ok:
