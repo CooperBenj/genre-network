@@ -100,6 +100,20 @@ class ClientTest(unittest.TestCase):
         self.assertEqual((mb.requests, mb.retried), (3, 2))
         self.assertEqual([s for s in sleeps if s >= 5], [5, 10])
 
+    def test_short_retry_after_does_not_shorten_backoff(self):
+        busy = urllib.error.HTTPError("u", 503, "x", {"Retry-After": "1"}, io.BytesIO())
+        answers = [busy, busy, io.BytesIO(b"{}")]
+        sleeps = []
+
+        def opener(request, timeout):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        MusicBrainz(pause=0, opener=opener, sleep=sleeps.append).get("artist/x")
+        self.assertEqual([s for s in sleeps if s >= 1], [5, 10])
+
     def test_bad_request_is_not_retried(self):
         def opener(request, timeout):
             raise http_error(400)
