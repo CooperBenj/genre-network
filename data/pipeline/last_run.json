@@ -1,0 +1,547 @@
+{
+  "finished_at": "2026-12-15T00:16:28+00:00",
+  "seconds": 0.5,
+  "extract": {
+    "skipped": true
+  },
+  "transform": {
+    "raw_records": 4058,
+    "artists": 3961,
+    "genres": 357,
+    "quarantined": 97,
+    "quarantine_reasons": {
+      "name not in Latin script": 97
+    }
+  },
+  "gates": [
+    {
+      "gate": "artist ids are unique",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "gate": "every genre parent exists",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "gate": "every artist genre exists",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "gate": "artist listed under a subgenre is also under its parent",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "gate": "years are plausible",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "gate": "country codes are two letters",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "gate": "at least 3000 artists",
+      "passed": true,
+      "detail": "3961 artists from 4058 raw records"
+    },
+    {
+      "gate": "at least 90% of artists placed in a genre",
+      "passed": true,
+      "detail": "3785 of 3961 placed"
+    }
+  ],
+  "loaded": true,
+  "catalog_kb": 902,
+  "quarantine": [
+    {
+      "id": "0299623c-72fc-40d6-adf5-f4548f4d5aab",
+      "name": "天気予報",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "064db6e8-fdfb-4acb-a327-fc2de75b37de",
+      "name": "Кино",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "09f79b92-fd07-482a-88d9-a335240ebb7f",
+      "name": "عمر سليمان",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "0a354a70-b879-4697-ad9b-60bfe2bd1d63",
+      "name": "أم كلثوم",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "0ac212bb-c62c-4f33-a137-9f7ba8ba1fcb",
+      "name": "伊福部昭",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "0d512eb7-93b7-4cda-8e97-dcd9a80ebfad",
+      "name": "Эдуард Артемьев",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "0e43fe9d-c472-4b62-be9e-55f971a023e1",
+      "name": "Сергей Сергеевич Прокофьев",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "130d679a-9a92-4373-8348-0800b6b93a30",
+      "name": "初音ミク",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "1580486d-7a19-4438-b2e4-323c9f129264",
+      "name": "池辺晋一郎",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "16d837ab-208f-4588-89bb-c036b5c5a0a6",
+      "name": "Гражданская оборона",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "1ba797b6-b445-4c04-b6b3-458ba9730ad9",
+      "name": "裸のラリーズ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "1f456d75-4d69-4bf8-9c49-cb23d758b4a4",
+      "name": "目黒将司",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "230c3952-1371-4162-9c7a-6e3cd2ed4711",
+      "name": "片山温仁",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "26d6ecec-419b-43bf-bf0d-8322f8a46828",
+      "name": "芸能山城組",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "2b615bcf-baa0-4657-b9a5-1a5f34c386c4",
+      "name": "浜崎あゆみ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "2cf4fd7f-d696-4e60-a241-5a970372b3ec",
+      "name": "ماجد توفيق",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "2dc67a2d-5914-4064-bf7b-8c8ea77bfab6",
+      "name": "Χάρις Αλεξίου",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "2edd5a2a-be5b-49f2-acea-d37c32ce22a0",
+      "name": "박지하",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "2f39bcb3-6fbe-4579-9842-990d385b4689",
+      "name": "ミツキヨ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "31ccfb64-7db6-4ab0-ad88-aa024e331658",
+      "name": "秋山徹次",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "36862a55-1e23-4ca8-a75b-c1dc4857aaa5",
+      "name": "姫神",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "37078702-4448-499a-96a3-891c0ca19040",
+      "name": "東京土木",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "3c4c3470-4a46-4ee9-893e-f34e405073b4",
+      "name": "宇宙の謎",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "3e4854c4-d389-4018-bea7-d3885fd9a96f",
+      "name": "東北新幹線",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "420d78b9-5d50-4cdf-b2a9-dd8102d341ff",
+      "name": "骨架的",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "44b16e44-da77-4580-b851-0d765904573e",
+      "name": "Сергей Васильевич Рахманинов",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "44c64a30-1d58-49c5-b314-6e02fba49526",
+      "name": "久石譲",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "451cba95-9c4e-44c5-87b4-a8e3399c7e20",
+      "name": "VANITAS命死",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "455641ea-fff4-49f6-8fb4-49f961d8f1ac",
+      "name": "倖田來未",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "4649ef0d-0a30-4215-b6d1-bd696c159acc",
+      "name": "Clutch离合",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "47ba70a2-d040-4265-bf52-86b9ef28c2c9",
+      "name": "花譜",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "48f8ee0c-8770-41ff-b458-bfb236e4d808",
+      "name": "高瀬アキ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "49b6b461-0e97-4e96-8e5f-b77192ea7762",
+      "name": "大野雄二",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "4cfe7051-f649-4d07-83b3-7a732abe7249",
+      "name": "Николай Андреевич Римский‐Корсаков",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "4d919cee-da82-40b6-909f-01dc72b82c4f",
+      "name": "Μανώλης Μητσιάς",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "4e871dff-df89-45f5-857f-28067cdc9d5e",
+      "name": "武満徹",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "519dd32e-8f30-4380-8826-7aa99169e1bb",
+      "name": "Дмитрий Дмитриевич Шостакович",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "555a55d1-57ee-4c5a-9ed2-d5f56fca474a",
+      "name": "ПАНТЕРАБОГ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "5b4d155c-5adf-4dc4-9ad6-6b22d56e776a",
+      "name": "クイックLUNSJ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "5c5cb762-d95e-47af-a7bf-35171eeab8e6",
+      "name": "鄧麗君",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "5c8191a8-a79f-478f-9372-6a3f3bcdc8a3",
+      "name": "رعد الناصري",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "60d2ea34-1912-425f-bf9c-fc544e4448cd",
+      "name": "澤野弘之",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "60f41bf9-86cb-482b-a1b3-64a3da90fa4a",
+      "name": "倉木麻衣",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "669408e1-b700-420b-8f52-c1e59eb93e81",
+      "name": "Монгол Шуудан",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "677c67fa-e77a-47b9-899d-3e3afe2d6b31",
+      "name": "DΛRKNΣSS",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "67e344da-ec54-4e26-b2a4-8351d744a14c",
+      "name": "梶浦由記",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "68c6d24f-1750-485b-9763-59cf7ca2a6b1",
+      "name": "猫 シ Corp.",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "692e367d-2846-442d-b13d-1177c3681c65",
+      "name": "王菲",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "725bc553-a42b-40e8-894f-9dba9d90a4d5",
+      "name": "マグダラのショッピングモール",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "7591796a-a545-4b51-ba52-bf2539b90d99",
+      "name": "עפרה חזה",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "77de7e8d-cbc5-417a-975e-1d28c7ba6a60",
+      "name": "富樫雅彦",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "7c22ba37-a333-4c33-8cfc-28eb5e29a734",
+      "name": "ミステリー金田一バンド",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "804b1081-b5cd-4f13-baa3-b0ff46a86292",
+      "name": "杉本拓",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "8370abe0-dbe1-48f4-99d5-6646ff2d8264",
+      "name": "大貫妙子",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "83970769-d8ea-434b-8734-88899213c922",
+      "name": "Μίκης Θεοδωράκης",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "888994e5-6f53-4f53-bced-b20482aea42a",
+      "name": "安室奈美恵",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "9119e57f-1086-48b2-8a93-57feacb7f6d9",
+      "name": "冨田勲",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "92bb085a-2924-4479-b627-181a1835d2f5",
+      "name": "植松伸夫",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "9b127d23-f877-4541-83cd-44f46393dfb7",
+      "name": "鷺巣詩郎",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "9dd853aa-12ee-465b-8ff6-b604f89112fd",
+      "name": "佐藤博",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "9ddd7abc-9e1b-471d-8031-583bc6bc8be9",
+      "name": "Пётр Ильич Чайковский",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "9e06f50c-aaed-48d2-8fa6-72935359ec4a",
+      "name": "Ջիվան Գասպարյան",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "9f18e7f6-08e8-4b85-a5d9-070a60ee522a",
+      "name": "中森明菜",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "a223958d-5c56-4b2c-a30a-87e357bc121b",
+      "name": "周杰倫",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "a362ba79-cffd-4629-9284-e229297a4527",
+      "name": "秋",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "a4eba7b5-aceb-4acf-b297-3c0a3cd42757",
+      "name": "Александр Николаевич Скрябин",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "a7f7df4a-77d8-4f12-8acd-5c60c93f4de8",
+      "name": "坂本龍一",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "aae5b930-c59c-4509-81a1-4e65e8f424e4",
+      "name": "μ‐Ziq",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "ab838393-92c6-403e-8987-a936b3e934c2",
+      "name": "t e l e p a t h テレパシー能力者",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "abda20ef-c986-4075-a481-398aecb3157c",
+      "name": "Άλκηστις Πρωτοψάλτη",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "ac61b287-8889-46d2-8359-858e4ad65801",
+      "name": "Сокира Перуна",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "b0a53552-bddc-4c04-9839-be03f42b4cdf",
+      "name": "Σtella",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "b1fa0709-3ad9-4420-b779-2a51d66f4741",
+      "name": "服部克久",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "b51e6950-2c00-4dde-a6b5-f8bc3b61826a",
+      "name": "中村としまる",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "b539e453-c4fe-47e3-8a07-8517eac74429",
+      "name": "宇多田ヒカル",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "bc6c0149-2c01-4fc4-803d-8ff656270442",
+      "name": "摩天楼オペラ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "c1380b12-3909-47d8-a5fd-d20e76123310",
+      "name": "Модест Петрович Мусоргский",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "c278de2c-9696-4fdf-a919-0781cd945e2c",
+      "name": "Игорь Фёдорович Стравинский",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "c32f4749-033d-4ce4-b811-8b8d4c7f2f67",
+      "name": "대양supermarket",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "c48369cd-a083-4999-af17-c9d9e4537f44",
+      "name": "ふんわりちゃん",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "c50e52e1-01f4-494d-b1ef-376fe3581d90",
+      "name": "川井憲次",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "cf6ca371-1e01-4162-b172-aa88969f0575",
+      "name": "h º r ¡ z º n щ ¡ r e l e s s",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "d0f25f16-7782-42e8-8047-c16a1cb2b450",
+      "name": "フィッシュマンズ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "d3c90d1b-f529-404b-939d-41873386d4b4",
+      "name": "אריק איינשטיין",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "d77f4539-0661-4741-9307-60ebbd72f5ee",
+      "name": "東京スカパラダイスオーケストラ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "e4bd942f-592b-4cee-bea2-7e62c0fafd09",
+      "name": "神聖かまってちゃん",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "e6bc44fd-cdee-4ed2-8037-e68fb22060c3",
+      "name": "三枝成彰",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "ea809832-657d-4335-b492-1daa3d46a322",
+      "name": "桜庭統",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "eaa129ee-73a8-4edc-a7de-41348a4ac860",
+      "name": "المصريين",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "eb02a1fd-30be-476f-8560-7bfd3cdae034",
+      "name": "Κρίστη Στασινοπούλου",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "ef013257-e584-410e-88e8-05ea9ae9ea3a",
+      "name": "松田聖子",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "f26a959e-95a7-45ee-80f3-f557ec07c9bf",
+      "name": "식료품groceries",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "f3d8c154-208d-4efa-b52d-7e9f16adcdae",
+      "name": "喜多郎",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "f48ca0bf-859f-4bac-88f0-0cdd773f51e2",
+      "name": "吉田アミ",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "facf743e-1231-410d-bdf1-9ba11a6a4f3c",
+      "name": "高中正義",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "faeb2565-6ef4-4b4c-a4ab-f5505fed75f8",
+      "name": "石渡太輔",
+      "reason": "name not in Latin script"
+    },
+    {
+      "id": "faf66a9d-12a6-414b-8f26-35ec04bd23d5",
+      "name": "大友良英",
+      "reason": "name not in Latin script"
+    }
+  ]
+}
