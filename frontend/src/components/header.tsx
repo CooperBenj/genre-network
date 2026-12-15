@@ -23,6 +23,9 @@ export function Header() {
         <Link href="/genres" className="link">
           Genres
         </Link>
+        <Link href="/ask" className="link">
+          Ask AI
+        </Link>
         <form action="/search" className="order-last w-full sm:order-none sm:ml-auto sm:w-56">
           <input name="q" type="search" placeholder="Search artists or genres" aria-label="Search" className="input py-1.5" />
         </form>

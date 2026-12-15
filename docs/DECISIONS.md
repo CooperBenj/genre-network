@@ -18,6 +18,12 @@ What was chosen, and what it replaced.
 
 **Latin-script names only.** An English-language interface for an English-reading audience. This reverses July.
 
+**AI search back, without a server.** One Next.js route asks Claude for a plan constrained to the catalog's own vocabulary, then plain code runs it. Claude never picks the artists, so it cannot invent one. Signed in only, 20 a day, so a public link cannot run up the bill.
+
+**Catalog build became a pipeline.** Extract, transform, quality gates, load, with a quarantine and a run report. The old single script read a cache nothing could rebuild. The first run of the gates caught a wrong rule (a year floor of 1800 that failed Bach); the rule was fixed, not the data.
+
+**July code deleted.** `backend/` and the old `data/` scripts are in git history before December 14, 2026.
+
 **Plain interface.** Cream background, orange to pink accent, system font.
 
 ## July 2026, since removed
@@ -26,6 +32,6 @@ What was chosen, and what it replaced.
 
 **Excavation theme and locked genres.** Removed. It hid the catalog from people who came to see it.
 
-**Natural-language and lyric search.** A language model turned queries into filters; lyrics went through the Genius API. It worked, and needed a server, paid keys and upkeep. Gone with the server.
+**Lyric search.** Went through the Genius API. It worked, and needed a server, paid keys and upkeep. Gone with the server. Natural-language search came back in December in a smaller form.
 
 **Artist dossiers and cover art.** Fetched live from rate-limited services. Gone with the server.

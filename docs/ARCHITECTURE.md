@@ -3,34 +3,52 @@
 December 2026.
 
 ```
-MusicBrainz cache (local) -> build_catalog.py -> catalog.json -> Next.js on Vercel
-                                                        browser -> Supabase (auth, saved items)
+Batch (run by hand)
+  MusicBrainz API -> extract -> raw JSON -> transform -> quality gates -> catalog.json (committed)
+                                                │
+                                                └-> last_run.json: counts, quarantine, gate results
+
+Online
+  browser -> Next.js on Vercel (pages rendered from catalog.json)
+  browser -> Supabase (auth, saved artists, visited genres)
+  browser -> /api/ai-search -> Claude (plan only) -> plain filter over catalog.json
+                            -> Supabase (history, daily limit)
 ```
 
-## Catalog
+## Catalog pipeline
 
-`data/catalog/tree.txt` defines the genres by hand. Each genre lists the MusicBrainz tags that count toward it.
+`data/pipeline/run.py` runs four steps, Python standard library only.
 
-`build_catalog.py` places an artist in a top-level genre when that branch holds at least 30% of the votes of the artist's strongest branch. Narrower genres need 25%, and their parent. An artist can sit in several places, because artists do.
+1. **Extract.** `artist_ids.txt` lists 4,058 MusicBrainz artists. Any not yet in `data/raw/musicbrainz/` is downloaded at one request a second. Raw responses are kept untouched, so later steps can rerun without the network.
+2. **Transform.** `tree.txt` defines the genres by hand; each genre lists the MusicBrainz tags that count toward it. An artist is placed under a top-level genre when that branch holds at least 30% of the votes of the artist's strongest branch. Narrower genres need 25%, and their parent. An artist can sit in several places, because artists do. Records that cannot be used are quarantined with a reason, not dropped silently.
+3. **Check.** Eight quality gates: unique ids, every genre and parent exists, subgenre implies parent, plausible years, two-letter countries, a minimum artist count, and at least 90% of artists placed. Any failure stops the load.
+4. **Load.** Writes `frontend/src/data/catalog.json`. Every run writes `data/pipeline/last_run.json`, pass or fail.
 
 The output is committed. Only server code imports it, so browsers never download the whole thing.
 
 ## Site
 
-- Server rendered: genre pages, artist pages, search.
-- Client side: auth state, save button, visit tracking, profile.
+- Server rendered: genre pages, artist pages, name search, the Ask AI page shell.
+- Client side: auth state, save button, visit tracking, profile, the Ask AI form.
 - Similar artists: most shared genres, ties broken by rank, top eight. No model involved.
+
+## AI search
+
+`/api/ai-search` is the only server endpoint that does real work.
+
+1. Checks the Supabase session token and a limit of 20 searches per user per day, counted from `ai_searches`.
+2. Sends the sentence to Claude with the catalog's genre slugs, tags and country codes in the system prompt, which is cached. Structured output forces the reply into a fixed plan shape: genres, tags, countries, year range, one-line summary.
+3. `lib/ai-plan.ts` drops anything in the plan the catalog does not have, then runs it as a scored filter: countries and years filter, genres score 3, tags score 2. The page shows the plan and each artist's reasons.
+4. Saves the question and plan to `ai_searches`, which the profile lists.
+
+Claude never writes the result list, so it cannot invent an artist.
 
 ## Accounts
 
-The browser talks to Supabase directly with the public key. That key is meant to be public. Row level security limits each user to their own rows.
+The browser talks to Supabase directly with the public key. That key is meant to be public. Row level security limits each user to their own rows. The AI route uses the same key plus the user's token, so the same rules apply to it.
 
 ## Keeping it up
 
 Free Supabase projects pause when idle. A Vercel cron calls `/api/keepalive` daily, which runs a trivial query.
 
-If Supabase is down, browsing still works. Accounts do not.
-
-## Not in use
-
-`backend/`, `data/ingestion/`, `data/cleaning/` and `data/migrations/` belong to the July 2026 version. CI still lints and tests the backend. The catalog builder does read the cache under `data/cleaning/.mb_cache/`, which is not in git.
+If Supabase is down, browsing still works. Accounts and AI search do not. If the Anthropic key is missing, AI search says so and everything else works.
