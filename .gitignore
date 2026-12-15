@@ -28,10 +28,10 @@ Thumbs.db
 npm-debug.log*
 
 # Local MusicBrainz response cache (data/cleaning/reclean_genres.py)
-data/cleaning/.mb_cache/
 
 # Local descriptor-tag generation cache + audit log (data/cleaning/enrich_descriptor_tags.py)
-data/cleaning/.descriptor_cache/
 
 # Local Wikidata trivia cache (data/cleaning/enrich_band_trivia.py)
-data/cleaning/.wikidata_cache/
+
+# Raw MusicBrainz responses, rebuilt by data/pipeline/run.py
+data/raw/

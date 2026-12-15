@@ -1,4 +1,4 @@
-// The whole catalog is a static file built by data/catalog/build_catalog.py.
+// The whole catalog is a static file built by data/pipeline/run.py.
 // Import this from server components only, so it never ships to the browser.
 
 import data from '@/data/catalog.json';
