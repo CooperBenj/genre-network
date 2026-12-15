@@ -2,19 +2,22 @@
 //
 // 1. Check the user is signed in and under the daily limit.
 // 2. Ask Claude for a search plan, constrained to the catalog's vocabulary.
+//    No API key, no credit left, or an error: build the plan from keywords instead.
 // 3. Validate the plan and run it with ordinary code (lib/ai-plan.ts).
 // 4. Save the question and plan to the user's history.
 
 import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { createClient } from '@supabase/supabase-js';
-import { PlanSchema, runPlan, validatePlan, vocabularyText } from '@/lib/ai-plan';
+import { PlanSchema, runPlan, validatePlan, vocabularyText, type Plan } from '@/lib/ai-plan';
+import { keywordPlan } from '@/lib/keyword-plan';
 import { describe } from '@/lib/catalog';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const MODEL = 'claude-opus-5-5';
+// Turning a sentence into a plan is a small job, so the cheapest current model does it.
+const MODEL = 'claude-haiku-5-5';
 const DAILY_LIMIT = 20;
 const MAX_QUERY = 300;
 
@@ -39,7 +42,7 @@ function fail(status: number, error: string) {
 export async function POST(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_KEY;
-  if (!anthropic || !url || !key) return fail(503, 'AI search is not set up on this deployment.');
+  if (!url || !key) return fail(503, 'Search needs the account server, which is not set up on this deployment.');
 
   const token = request.headers.get('authorization')?.replace(/^Bearer /, '');
   if (!token) return fail(401, 'Log in to use AI search.');
@@ -68,32 +71,8 @@ export async function POST(request: Request) {
   if (countError) return fail(502, 'Could not reach the account server. Try again in a minute.');
   if ((count ?? 0) >= DAILY_LIMIT) return fail(429, `That is ${DAILY_LIMIT} AI searches today. Browsing still works.`);
 
-  let response;
-  try {
-    response = await anthropic.beta.messages.parse({
-      model: MODEL,
-      max_tokens: 4000,
-      output_config: { effort: 'low', format: betaZodOutputFormat(PlanSchema) },
-      // The vocabulary is the same on every call, so cache it.
-      system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral', ttl: '1h' } }],
-      messages: [{ role: 'user', content: query }],
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-    });
-  } catch (error) {
-    if (error instanceof Anthropic.RateLimitError) return fail(503, 'AI search is busy. Try again in a minute.');
-    if (error instanceof Anthropic.APIError) {
-      console.error('ai-search: Claude API error', error.status, error.message);
-      return fail(502, 'AI search had a problem. Try again, or browse genres instead.');
-    }
-    throw error;
-  }
-
-  if (response.stop_reason === 'refusal' || !response.parsed_output) {
-    return fail(422, 'That request could not be turned into a music search. Try describing a sound, place or era.');
-  }
-
-  const { plan, ignored } = validatePlan(response.parsed_output);
+  const asked = await askClaude(query);
+  const { plan, ignored } = validatePlan(asked?.plan ?? keywordPlan(query));
   const matches = runPlan(plan);
 
   const { error: saveError } = await db
@@ -105,8 +84,8 @@ export async function POST(request: Request) {
     query,
     plan,
     ignored,
-    model: response.model,
-    usage: { input: response.usage.input_tokens, cached: response.usage.cache_read_input_tokens, output: response.usage.output_tokens },
+    engine: asked ? 'claude' : 'keywords',
+    model: asked?.model ?? null,
     results: matches.map((m) => ({
       id: m.artist.id,
       name: m.artist.name,
@@ -115,4 +94,28 @@ export async function POST(request: Request) {
       reasons: m.reasons,
     })),
   });
+}
+
+/** Claude's plan, or null when Claude is unavailable, out of credit, errors or declines. */
+async function askClaude(query: string): Promise<{ plan: Plan; model: string } | null> {
+  if (!anthropic) return null;
+  try {
+    const response = await anthropic.messages.parse({
+      model: MODEL,
+      max_tokens: 4000,
+      output_config: { effort: 'low', format: zodOutputFormat(PlanSchema) },
+      // The vocabulary is the same on every call, so cache it.
+      system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+      messages: [{ role: 'user', content: query }],
+    });
+    if (response.stop_reason === 'refusal' || !response.parsed_output) return null;
+    return { plan: response.parsed_output, model: response.model };
+  } catch (error) {
+    if (error instanceof Anthropic.APIError) {
+      // Out of credit shows up as a 400, a bad key as a 401. Either way, keywords take over.
+      console.error('ai-search: Claude unavailable, using keywords', error.status, error.message);
+      return null;
+    }
+    throw error;
+  }
 }
