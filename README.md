@@ -29,7 +29,7 @@ Next.js 16, React 19, Tailwind 4, Supabase, Claude API, Python, Vercel. [Archite
 
 1. Create a Supabase project. Run `supabase/schema.sql` in its SQL editor.
 2. Turn off email confirmation under Authentication.
-3. Copy `frontend/.env.example` to `frontend/.env.local` and fill it in. `ANTHROPIC_API_KEY` is optional; without it AI search says it is off.
+3. Copy `frontend/.env.example` to `frontend/.env.local` and fill it in. `ANTHROPIC_API_KEY` is optional; without it, AI search falls back to keyword matching.
 4. `cd frontend && npm install && npm run dev`
 
 Tests: `cd frontend && npm test`, and `python3 -m unittest discover data/pipeline/tests` from the root.

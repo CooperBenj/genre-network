@@ -59,11 +59,13 @@ What to do when something breaks is in the [Runbook](RUNBOOK.md).
 `/api/ai-search` is the only server endpoint that does real work.
 
 1. Checks the Supabase session token and a limit of 20 searches per user per day, counted from `ai_searches`.
-2. Sends the sentence to Claude with the catalog's genre slugs, tags and country codes in the system prompt, which is cached. Structured output forces the reply into a fixed plan shape: genres, tags, countries, year range, one-line summary.
+2. Sends the sentence to Claude Haiku 5.5, the cheapest current model, with the catalog's genre slugs, tags and country codes in the system prompt, which is cached. Structured output forces the reply into a fixed plan shape: genres, tags, countries, year range, one-line summary.
 3. `lib/ai-plan.ts` drops anything in the plan the catalog does not have, then runs it as a scored filter: countries and years filter, genres score 3, tags score 2. The page shows the plan and each artist's reasons.
 4. Saves the question and plan to `ai_searches`, which the profile lists.
 
-Claude never writes the result list, so it cannot invent an artist.
+If there is no API key, the credit has run out, or Claude errors or declines, `lib/keyword-plan.ts` builds the same kind of plan by matching genre names, tags, place words and decades, and the page says which one answered.
+
+Neither writes the result list, so nothing can invent an artist.
 
 ## Accounts
 
@@ -73,4 +75,4 @@ The browser talks to Supabase directly with the public key. That key is meant to
 
 Free Supabase projects pause when idle. A Vercel cron calls `/api/keepalive` daily, which runs a trivial query.
 
-If Supabase is down, browsing still works. Accounts and AI search do not. If the Anthropic key is missing, AI search says so and everything else works.
+If Supabase is down, browsing still works. Accounts and AI search do not. If the Anthropic key is missing or out of credit, search uses keyword matching and everything else works.
