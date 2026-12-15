@@ -11,21 +11,30 @@ As of December 2026: 3,961 artists, 357 genres, 20 of them top level.
 - Browse genres down to three levels, no account needed.
 - Open an artist: country, years, genres, similar artists, links to listen elsewhere.
 - With an account: save artists, add ones the catalog lacks, mark them listened, see which genres you have opened.
+- Ask AI: describe music in a sentence ("gritty early 80s UK punk"). The AI turns it into genres, tags, places and years from the catalog, the page shows that plan, and ordinary code finds the artists. Past questions are kept on your profile.
 
 It plays no music. Other companies have that covered.
 
 ## How it works
 
-The catalog is a JSON file built ahead of time from MusicBrainz data. Accounts and saved items live in Supabase. Vercel serves the site. There is no application server to fall asleep.
+**Data pipeline.** `data/pipeline/run.py` extracts artists from the MusicBrainz API, places them in a hand-written genre tree, quarantines unusable records with a reason, and only writes the catalog when eight quality gates pass. Each run leaves a report in `data/pipeline/last_run.json`.
 
-Next.js 16, React 19, Tailwind 4, Supabase, Vercel.
+**Site.** Next.js renders pages from that catalog. Accounts and saved items live in Supabase, protected by row level security. Vercel serves it. There is no application server to fall asleep.
+
+**AI search.** One route, `/api/ai-search`. The AI only writes a search plan, restricted by structured output to vocabulary the catalog has; anything else is dropped. Plain code runs the plan, so every result is a real artist with stated reasons. Signed in only, 20 a day.
+
+Next.js 16, React 19, Tailwind 4, Supabase, an LLM API, Python, Vercel. [Architecture](docs/ARCHITECTURE.md) has the diagram.
 
 ## Run it
 
 1. Create a Supabase project. Run `supabase/schema.sql` in its SQL editor.
 2. Turn off email confirmation under Authentication.
-3. Copy `frontend/.env.example` to `frontend/.env.local` and fill it in.
+3. Copy `frontend/.env.example` to `frontend/.env.local` and fill it in. The AI key is optional; without it AI search says it is off.
 4. `cd frontend && npm install && npm run dev`
+
+Tests: `cd frontend && npm test`, and `python3 -m unittest discover data/pipeline/tests` from the root.
+
+Rebuild the catalog: `python3 data/pipeline/run.py` (first run downloads from MusicBrainz, about an hour).
 
 ## Docs
 

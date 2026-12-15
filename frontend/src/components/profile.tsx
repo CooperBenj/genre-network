@@ -8,12 +8,14 @@ import { useUser } from '@/lib/use-user';
 import type { Genre } from '@/lib/catalog';
 
 type Saved = { id: string; artist_id: string | null; name: string; listened: boolean };
+type Asked = { id: string; query: string; result_count: number; created_at: string };
 
 export function Profile({ genres }: { genres: Genre[] }) {
   const user = useUser();
   const router = useRouter();
   const [saved, setSaved] = useState<Saved[] | null>(null);
   const [visited, setVisited] = useState<string[]>([]);
+  const [asked, setAsked] = useState<Asked[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -26,11 +28,18 @@ export function Profile({ genres }: { genres: Genre[] }) {
     Promise.all([
       supabase.from('saved_artists').select('id, artist_id, name, listened').order('created_at', { ascending: false }),
       supabase.from('visited_genres').select('genre_slug').order('visited_at', { ascending: false }),
-    ]).then(([artists, visits]) => {
+      supabase
+        .from('ai_searches')
+        .select('id, query, result_count, created_at')
+        .order('created_at', { ascending: false })
+        .limit(10),
+    ]).then(([artists, visits, searches]) => {
       const failed = artists.error ?? visits.error;
       if (failed) return setError(friendlyError(failed.message));
       setSaved(artists.data as Saved[]);
       setVisited((visits.data ?? []).map((v) => v.genre_slug as string));
+      // History is a bonus: if the table is missing, the rest of the profile still works.
+      setAsked((searches.data ?? []) as Asked[]);
     });
   }, [userId]);
 
@@ -149,6 +158,35 @@ export function Profile({ genres }: { genres: Genre[] }) {
             );
           })}
         </div>
+      </section>
+
+      <section className="mt-8">
+        <h2 className="heading">My AI searches</h2>
+        {asked.length === 0 ? (
+          <p className="text-sm text-muted">
+            None yet.{' '}
+            <Link href="/ask" className="underline">
+              Describe some music
+            </Link>{' '}
+            and the search is kept here.
+          </p>
+        ) : (
+          <ul className="divide-y divide-line rounded-lg border border-line bg-card">
+            {asked.map((item) => (
+              <li key={item.id}>
+                <Link
+                  href={`/ask?q=${encodeURIComponent(item.query)}`}
+                  className="flex justify-between gap-4 px-4 py-2.5 hover:bg-hover"
+                >
+                  <span className="font-medium">{item.query}</span>
+                  <span className="shrink-0 text-sm text-muted">
+                    {item.result_count} artists · {new Date(item.created_at).toLocaleDateString()}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </>
   );
