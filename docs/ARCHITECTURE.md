@@ -44,7 +44,7 @@ Postgres in the same Supabase project, in schemas the public API does not expose
 1. **Incremental.** Searches MusicBrainz for albums, EPs and singles by catalog artists, 80 artists per query, dated from the last watermark minus 14 days (entries are often added late) to 60 days ahead (announced releases). About 50 requests, saved batch by batch so a run that dies halfway keeps its work. The watermark only moves when every batch is in and the checks pass.
 2. **Reconcile.** Reads the complete release list of the artists checked longest ago, until a request budget runs out. This catches anything the date window cannot see, and on a new database it is the backfill.
 
-MusicBrainz allows about one request a second and often answers "busy". The client paces every request and backs off up to about five minutes before failing. Search returns at most 500 results per query; a batch over that is split in half until it fits.
+MusicBrainz allows about one request a second and often answers "busy". Busy spells usually clear within seconds, so the client paces every request and retries with short waits (2 to 15 seconds) for up to five minutes. A search batch that still fails is skipped and tried once more at the end; if it is still missing, the run carries on with reconcile and then fails, so the watermark stays put and the alert goes out. The job stops itself after 90 minutes, before GitHub's 120-minute limit. Search returns at most 500 results per query; a batch over that is split in half until it fits.
 
 What to do when something breaks is in the [Runbook](RUNBOOK.md).
 
