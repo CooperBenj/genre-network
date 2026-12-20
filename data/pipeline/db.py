@@ -39,7 +39,13 @@ def tracked_run(conn: psycopg.Connection, job: str, params: dict):
 
     The run row is committed straight away, so a crash still leaves a trace.
     On an exception the run is marked failed with the traceback, then re-raised.
+    A killed process cannot do that, so the next run closes what it left behind.
     """
+    conn.execute(
+        "update ops.pipeline_runs set status = 'failed', finished_at = now(), error = 'killed before finishing'"
+        " where job = %s and status = 'running' and started_at < now() - interval '3 hours'",
+        (job,),
+    )
     run_id = conn.execute(
         "insert into ops.pipeline_runs (job, params) values (%s, %s) returning run_id", (job, Jsonb(params))
     ).fetchone()[0]
