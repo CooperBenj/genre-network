@@ -7,7 +7,7 @@ import { useUser } from '@/lib/use-user';
 import type { Plan } from '@/lib/ai-plan';
 
 type Result = { id: string; name: string; where: string; score: number; reasons: string[] };
-type Answer = { query: string; plan: Plan; ignored: string[]; model: string; results: Result[] };
+type Answer = { query: string; plan: Plan; ignored: string[]; engine: 'ai' | 'keywords'; results: Result[] };
 
 const EXAMPLES = ['gritty early 80s UK punk', 'mellow jazz from the 1950s', 'Scandinavian black metal', 'dreamy 90s shoegaze'];
 
@@ -111,7 +111,7 @@ export function AskAI({ initial, genreNames }: { initial: string; genreNames: Re
       {answer && plan && (
         <>
           <section className="card mb-6 hover:border-line">
-            <h2 className="heading mb-2">How the AI read it</h2>
+            <h2 className="heading mb-2">{answer.engine === 'ai' ? 'How the AI read it' : 'How it was read'}</h2>
             <p className="mb-3">{plan.summary}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
               <Row label="Genres" values={plan.genres.map((s) => genreNames[s] ?? s)} />
@@ -121,8 +121,9 @@ export function AskAI({ initial, genreNames }: { initial: string; genreNames: Re
               {answer.ignored.length > 0 && <Row label="Not in catalog" values={answer.ignored} />}
             </dl>
             <p className="mt-3 text-xs text-muted">
-              The AI ({answer.model}) only wrote this plan. The artists below come from an ordinary filter over the
-              catalog, so every one is real.
+              {answer.engine === 'ai'
+                ? `The AI only wrote this plan. The artists below come from an ordinary filter over the catalog, so every one is real.`
+                : 'AI is unavailable right now, so this plan came from matching keywords in your words. The artists below are real catalog entries.'}
             </p>
           </section>
 

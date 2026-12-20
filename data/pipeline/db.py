@@ -30,7 +30,11 @@ def database_url() -> str:
 
 
 def connect() -> psycopg.Connection:
-    return psycopg.connect(database_url(), connect_timeout=20, application_name="genre-network-pipeline")
+    try:
+        return psycopg.connect(database_url(), connect_timeout=20, application_name="genre-network-pipeline")
+    except psycopg.OperationalError:
+        # The original message names the host and user, and CI logs are public.
+        raise ConnectionError("could not connect to the warehouse (details hidden)") from None
 
 
 @contextmanager
@@ -39,7 +43,13 @@ def tracked_run(conn: psycopg.Connection, job: str, params: dict):
 
     The run row is committed straight away, so a crash still leaves a trace.
     On an exception the run is marked failed with the traceback, then re-raised.
+    A killed process cannot do that, so the next run closes what it left behind.
     """
+    conn.execute(
+        "update ops.pipeline_runs set status = 'failed', finished_at = now(), error = 'killed before finishing'"
+        " where job = %s and status = 'running' and started_at < now() - interval '3 hours'",
+        (job,),
+    )
     run_id = conn.execute(
         "insert into ops.pipeline_runs (job, params) values (%s, %s) returning run_id", (job, Jsonb(params))
     ).fetchone()[0]

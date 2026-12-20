@@ -41,10 +41,10 @@ Postgres in the same Supabase project, in schemas the public API does not expose
 
 `ingest_releases.py`, daily at 09:17 UTC from `.github/workflows/pipeline.yml`. Two passes:
 
-1. **Incremental.** Searches MusicBrainz for albums, EPs and singles by catalog artists, 40 artists per query, dated from the last watermark minus 14 days (entries are often added late) to 60 days ahead (announced releases). About 100 requests. The watermark only moves when the run's checks pass.
+1. **Incremental.** Searches MusicBrainz for albums, EPs and singles by catalog artists, 80 artists per query, dated from the last watermark minus 14 days (entries are often added late) to 60 days ahead (announced releases). About 50 requests, saved batch by batch so a run that dies halfway keeps its work. The watermark only moves when every batch is in and the checks pass.
 2. **Reconcile.** Reads the complete release list of the artists checked longest ago, until a request budget runs out. This catches anything the date window cannot see, and on a new database it is the backfill.
 
-MusicBrainz allows about one request a second and often answers "busy". The client paces every request and backs off up to about five minutes before failing. Search returns at most 500 results per query; a batch over that is split in half until it fits.
+MusicBrainz allows about one request a second and often answers "busy". Busy spells usually clear within seconds, so the client paces every request and retries with short waits (2 to 15 seconds) for up to five minutes. A search batch that still fails is skipped and tried once more at the end; if it is still missing, the run carries on with reconcile and then fails, so the watermark stays put and the alert goes out. The job stops itself after 90 minutes, before GitHub's 120-minute limit. Search returns at most 500 results per query; a batch over that is split in half until it fits.
 
 What to do when something breaks is in the [Runbook](RUNBOOK.md).
 
@@ -59,11 +59,13 @@ What to do when something breaks is in the [Runbook](RUNBOOK.md).
 `/api/ai-search` is the only server endpoint that does real work.
 
 1. Checks the Supabase session token and a limit of 20 searches per user per day, counted from `ai_searches`.
-2. Sends the sentence to the AI with the catalog's genre slugs, tags and country codes in the system prompt, which is cached. Structured output forces the reply into a fixed plan shape: genres, tags, countries, year range, one-line summary.
+2. Sends the sentence to a small hosted AI model with the catalog's genre slugs, tags and country codes in the system prompt, which is cached. Structured output forces the reply into a fixed plan shape: genres, tags, countries, year range, one-line summary.
 3. `lib/ai-plan.ts` drops anything in the plan the catalog does not have, then runs it as a scored filter: countries and years filter, genres score 3, tags score 2. The page shows the plan and each artist's reasons.
 4. Saves the question and plan to `ai_searches`, which the profile lists.
 
-The AI never writes the result list, so it cannot invent an artist.
+If there is no API key, the credit has run out, or the AI errors or declines, `lib/keyword-plan.ts` builds the same kind of plan by matching genre names, tags, place words and decades, and the page says which one answered.
+
+Neither writes the result list, so nothing can invent an artist.
 
 ## Accounts
 
@@ -73,4 +75,4 @@ The browser talks to Supabase directly with the public key. That key is meant to
 
 Free Supabase projects pause when idle. A Vercel cron calls `/api/keepalive` daily, which runs a trivial query.
 
-If Supabase is down, browsing still works. Accounts and AI search do not. If the AI key is missing, AI search says so and everything else works.
+If Supabase is down, browsing still works. Accounts and AI search do not. If the AI key is missing or out of credit, search uses keyword matching and everything else works.
