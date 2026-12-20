@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ingest_releases  # noqa: E402
 from db import payload_hash  # noqa: E402
 from ingest_releases import BATCH, SEARCH_CAP, incremental, main, reconcile, search_artists, search_window  # noqa: E402
-from musicbrainz import MusicBrainz, MusicBrainzBusy  # noqa: E402
+from musicbrainz import MusicBrainz, MusicBrainzBusy, OutOfTime  # noqa: E402
 from warehouse import credited_artists, release_fingerprint  # noqa: E402
 
 RG = {
@@ -143,6 +143,15 @@ class ClientTest(unittest.TestCase):
         self.assertGreater(mb.requests, 15)
         self.assertTrue(270 < self.clock.now <= 300, self.clock.now)
 
+    def test_time_limit_cuts_retries_short(self):
+        def opener(request, timeout):
+            raise http_error(503)
+
+        mb = self.client(opener, max_seconds=60)
+        with self.assertRaises(OutOfTime):
+            mb.get("artist/x")
+        self.assertLessEqual(self.clock.now, 60)
+
     def test_dropped_connection_is_retried(self):
         mb = self.client(scripted_opener([ConnectionResetError(), TimeoutError(), io.BytesIO(b"{}")]))
         self.assertEqual(mb.get("artist/x"), {})
@@ -261,6 +270,17 @@ class JobTest(unittest.TestCase):
         ):
             main()
         self.assertEqual(self.run_row["artists_checked"], 5)
+
+    def test_incremental_out_of_time_is_incomplete(self):
+        mb = FakeMusicBrainz({self.artists[BATCH]: [OutOfTime("time")] * 2})
+        self.assertFalse(self.incremental(mb))
+        self.assertEqual(len(self.loaded), BATCH)
+        self.assertEqual(self.conn.wrote("ops.watermarks"), 0)
+
+    def test_reconcile_stops_cleanly_out_of_time(self):
+        mb = FakeMusicBrainz({self.artists[3]: [OutOfTime("time")]})
+        reconcile(self.conn, mb, self.run_row, budget=100)
+        self.assertEqual(self.run_row["artists_checked"], 3)
 
     def test_reconcile_stops_cleanly_when_busy(self):
         mb = FakeMusicBrainz({self.artists[2]: [MusicBrainzBusy("busy")]})

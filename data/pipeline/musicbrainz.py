@@ -26,17 +26,23 @@ class MusicBrainzBusy(RuntimeError):
     """MusicBrainz kept failing for GIVE_UP_AFTER seconds on one request."""
 
 
+class OutOfTime(RuntimeError):
+    """The run's own time limit is up."""
+
+
 class MusicBrainz:
     def __init__(
         self,
         pause: float = 1.5,
         give_up_after: float = GIVE_UP_AFTER,
+        max_seconds: float | None = None,
         opener=urllib.request.urlopen,
         sleep=time.sleep,
         clock=time.monotonic,
     ):
         self.pause, self.give_up_after = pause, give_up_after
         self.opener, self.sleep, self.clock = opener, sleep, clock
+        self.deadline = clock() + max_seconds if max_seconds is not None else float("inf")
         self.requests = 0
         self.retried = 0
         self._last = float("-inf")
@@ -46,6 +52,8 @@ class MusicBrainz:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         started, attempt = self.clock(), 0
         while True:
+            if self.clock() >= self.deadline:
+                raise OutOfTime("time limit reached")
             wait = self._last + self.pause - self.clock()
             if wait > 0:
                 self.sleep(wait)
@@ -66,6 +74,8 @@ class MusicBrainz:
             delay = min(2 * 2**attempt, MAX_WAIT) + random.random()
             if retry_after.isdigit():
                 delay = max(delay, float(retry_after))
+            if self.clock() + delay >= self.deadline:
+                raise OutOfTime("time limit reached while MusicBrainz was busy") from cause
             if self.clock() + delay - started > self.give_up_after:
                 raise MusicBrainzBusy(f"gave up on {path} after {attempt + 1} tries: {cause}") from cause
             attempt += 1

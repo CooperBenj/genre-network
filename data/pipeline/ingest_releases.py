@@ -11,7 +11,7 @@ to today plus LOOKAHEAD_DAYS (announced releases). The watermark only moves
 when the run succeeds, so a failed day is picked up by the next run.
 
 Reconcile: reads the full release list of a few artists per run, least
-recently checked first, inside a request budget. It catches anything the
+recently checked first, inside a request budget and the run's time limit. It catches anything the
 date window missed, and on a new database it is the backfill.
 """
 
@@ -20,7 +20,7 @@ import sys
 from datetime import date, timedelta
 
 from db import connect, record_check, tracked_run
-from musicbrainz import MusicBrainz, MusicBrainzBusy
+from musicbrainz import MusicBrainz, MusicBrainzBusy, OutOfTime
 from warehouse import credited_artists, load_raw, release_records
 
 JOB = "ingest_releases"
@@ -82,13 +82,16 @@ def incremental(conn, mb: MusicBrainz, run: dict, today: date) -> bool:
     pending, done = batches, 0
     for _attempt in range(2):  # batches that hit a busy spell get a second try at the end
         skipped = []
-        for batch in pending:
+        for n, batch in enumerate(pending):
             try:
                 items, complete = search_artists(mb, batch, start, end)
             except MusicBrainzBusy as error:
                 print(f"skipped a batch: {error}", file=sys.stderr)
                 skipped.append(batch)
                 continue
+            except OutOfTime:
+                skipped += pending[n:]
+                break
             short += not complete
             kept = [rg for rg in items if credited_artists(rg) & artist_set]
             loaded = load_raw(conn, "raw.mb_release_group", "release_group_id", release_records(kept), run["run_id"], "search")
@@ -138,7 +141,7 @@ def reconcile(conn, mb: MusicBrainz, run: dict, budget: int) -> None:
             groups, complete = mb.all_pages(
                 "release-group", "release-groups", max_requests=remaining, artist=artist_id, type=TYPES, inc="artist-credits"
             )
-        except MusicBrainzBusy as error:
+        except (MusicBrainzBusy, OutOfTime) as error:
             run["reconcile_stopped"] = str(error)  # normal: the next run carries on from here
             break
         if not complete:
@@ -165,10 +168,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=["incremental", "reconcile", "both"], default="both")
     parser.add_argument("--budget", type=int, default=400, help="MusicBrainz requests for reconcile (about 1 a second)")
+    parser.add_argument("--max-minutes", type=float, default=90, help="stop cleanly after this long")
     parser.add_argument("--today", type=date.fromisoformat, default=date.today(), help="for backfills and tests")
     args = parser.parse_args()
 
-    mb = MusicBrainz()
+    mb = MusicBrainz(max_seconds=args.max_minutes * 60)
     with connect() as conn:
         if not conn.execute("select 1 from raw.mb_artist limit 1").fetchone():
             print("raw.mb_artist is empty: run load_artists.py first", file=sys.stderr)
