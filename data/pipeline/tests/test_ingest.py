@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from db import payload_hash  # noqa: E402
 from ingest_releases import SEARCH_CAP, search_artists, search_window  # noqa: E402
-from musicbrainz import MusicBrainz  # noqa: E402
+from musicbrainz import MusicBrainz, MusicBrainzBusy  # noqa: E402
 from warehouse import credited_artists, release_fingerprint  # noqa: E402
 
 RG = {
@@ -84,35 +84,66 @@ def http_error(code):
     return urllib.error.HTTPError("u", code, "x", {}, io.BytesIO())
 
 
+class FakeClock:
+    """Time that only moves when something sleeps."""
+
+    def __init__(self):
+        self.now, self.sleeps = 0.0, []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def scripted_opener(answers):
+    """Gives each answer once, in order; exceptions are raised."""
+    queue = list(answers)
+
+    def opener(request, timeout):
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    return opener
+
+
 class ClientTest(unittest.TestCase):
-    def test_busy_then_ok_is_retried_with_backoff(self):
-        answers = [http_error(503), http_error(503), io.BytesIO(json.dumps({"ok": 1}).encode())]
-        sleeps = []
+    def client(self, opener, **kwargs):
+        self.clock = FakeClock()
+        return MusicBrainz(opener=opener, sleep=self.clock.sleep, clock=self.clock, **kwargs)
 
-        def opener(request, timeout):
-            answer = answers.pop(0)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
-
-        mb = MusicBrainz(pause=0, opener=opener, sleep=sleeps.append)
+    def test_long_busy_spell_is_survived_with_short_waits(self):
+        mb = self.client(scripted_opener([http_error(503)] * 12 + [io.BytesIO(json.dumps({"ok": 1}).encode())]), pause=0)
         self.assertEqual(mb.get("artist/x"), {"ok": 1})
-        self.assertEqual((mb.requests, mb.retried), (3, 2))
-        self.assertEqual([s for s in sleeps if s >= 5], [5, 10])
+        self.assertEqual((mb.requests, mb.retried), (13, 12))
+        self.assertEqual([int(s) for s in self.clock.sleeps[:5]], [2, 4, 8, 15, 15])
+        self.assertLess(max(self.clock.sleeps), 16)
 
-    def test_short_retry_after_does_not_shorten_backoff(self):
-        busy = urllib.error.HTTPError("u", 503, "x", {"Retry-After": "1"}, io.BytesIO())
-        answers = [busy, busy, io.BytesIO(b"{}")]
-        sleeps = []
+    def test_retry_after_only_lengthens_the_wait(self):
+        def busy(seconds):
+            return urllib.error.HTTPError("u", 503, "x", {"Retry-After": seconds}, io.BytesIO())
 
+        self.client(scripted_opener([busy("1"), busy("60"), io.BytesIO(b"{}")]), pause=0).get("artist/x")
+        self.assertGreaterEqual(self.clock.sleeps[0], 2)
+        self.assertEqual(self.clock.sleeps[1], 60)
+
+    def test_gives_up_after_five_minutes(self):
         def opener(request, timeout):
-            answer = answers.pop(0)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
+            raise http_error(503)
 
-        MusicBrainz(pause=0, opener=opener, sleep=sleeps.append).get("artist/x")
-        self.assertEqual([s for s in sleeps if s >= 1], [5, 10])
+        mb = self.client(opener)
+        with self.assertRaises(MusicBrainzBusy):
+            mb.get("artist/x")
+        self.assertGreater(mb.requests, 15)
+        self.assertTrue(270 < self.clock.now <= 300, self.clock.now)
+
+    def test_dropped_connection_is_retried(self):
+        mb = self.client(scripted_opener([ConnectionResetError(), TimeoutError(), io.BytesIO(b"{}")]))
+        self.assertEqual(mb.get("artist/x"), {})
 
     def test_bad_request_is_not_retried(self):
         def opener(request, timeout):
