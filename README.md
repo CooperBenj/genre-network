@@ -1,0 +1,28 @@
+# Genre Network pipeline health
+
+Written automatically by the daily release pipeline after every run, good or bad.
+
+- **Latest run:** 2026-12-20, succeeded
+- **Releases loaded through:** 2026-12-20, up to date
+- **Last 30 days:** 5 of 16 runs succeeded
+
+| Date | Run | Status | Minutes | New releases | Changed | Requests | Retries | Checks |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-20 | 18 | succeeded | 0 | 233 | 0 | 6 | 2 | 0 passed, 0 failed |
+| 2026-12-20 | 17 | succeeded | 47 | 3368 | 2 | 382 | 270 | 3 passed, 0 failed |
+| 2026-12-20 | 16 | failed | 40 | 0 | 0 | 171 | 122 | 0 passed, 0 failed |
+| 2026-12-19 | 15 | failed |  | 0 | 0 | 0 | 0 | 0 passed, 0 failed |
+| 2026-12-18 | 14 | failed | 12 | 0 | 0 | 19 | 14 | 0 passed, 0 failed |
+| 2026-12-17 | 13 | failed |  | 0 | 0 | 0 | 0 | 2 passed, 0 failed |
+| 2026-12-16 | 12 | failed | 16 | 0 | 0 | 14 | 12 | 0 passed, 0 failed |
+| 2026-12-16 | 11 | succeeded | 115 | 68118 | 1 | 1763 | 587 | 2 passed, 0 failed |
+| 2026-12-15 | 10 | failed |  | 0 | 0 | 0 | 0 | 0 passed, 0 failed |
+| 2026-12-15 | 9 | failed | 43 | 0 | 0 | 172 | 100 | 0 passed, 0 failed |
+| 2026-12-15 | 8 | succeeded | 62 | 1853 | 0 | 325 | 191 | 2 passed, 0 failed |
+| 2026-12-15 | 7 | failed | 1 | 0 | 0 | 35 | 22 | 0 passed, 0 failed |
+| 2026-12-15 | 6 | succeeded | 8 | 642 | 0 | 279 | 177 | 2 passed, 0 failed |
+| 2026-12-15 | 5 | failed | 7 | 0 | 0 | 0 | 0 | 0 passed, 0 failed |
+| 2026-12-15 | 4 | failed | 1 | 0 | 0 | 0 | 0 | 0 passed, 0 failed |
+| 2026-12-15 | 3 | failed | 0 | 0 | 0 | 0 | 0 | 0 passed, 0 failed |
+
+All runs: [runs.csv](runs.csv). Details by day: [reports](reports).
