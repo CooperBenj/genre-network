@@ -30,7 +30,11 @@ def database_url() -> str:
 
 
 def connect() -> psycopg.Connection:
-    return psycopg.connect(database_url(), connect_timeout=20, application_name="genre-network-pipeline")
+    try:
+        return psycopg.connect(database_url(), connect_timeout=20, application_name="genre-network-pipeline")
+    except psycopg.OperationalError:
+        # The original message names the host and user, and CI logs are public.
+        raise ConnectionError("could not connect to the warehouse (details hidden)") from None
 
 
 @contextmanager

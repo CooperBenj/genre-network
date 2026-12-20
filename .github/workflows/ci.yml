@@ -36,3 +36,12 @@ jobs:
           python-version: '3.12'
       - run: pip install -r data/pipeline/requirements.txt
       - run: python -m unittest discover data/pipeline/tests -v
+
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # GitHub makes a temporary merge commit for pull requests; only real commits matter.
+      - run: python3 tools/privacy_check.py ${{ github.event_name == 'pull_request' && '--no-merges' || '' }}
