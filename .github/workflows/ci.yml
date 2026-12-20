@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, develop]
+    branches: [PROD, DEV]
   push:
-    branches: [main, develop]
+    branches: [PROD, DEV]
 
 jobs:
   frontend:
