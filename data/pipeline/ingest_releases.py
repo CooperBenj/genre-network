@@ -20,7 +20,7 @@ import sys
 from datetime import date, timedelta
 
 from db import connect, record_check, tracked_run
-from musicbrainz import MusicBrainz
+from musicbrainz import MusicBrainz, MusicBrainzBusy
 from warehouse import credited_artists, load_raw, release_records
 
 JOB = "ingest_releases"
@@ -70,34 +70,50 @@ def search_artists(mb: MusicBrainz, artist_ids: list[str], start: date, end: dat
     return found, len(found) >= count
 
 
-def incremental(conn, mb: MusicBrainz, run: dict, today: date) -> None:
+def incremental(conn, mb: MusicBrainz, run: dict, today: date) -> bool:
+    """Load the date window. Returns whether it was complete (and so moved the watermark)."""
     row = conn.execute("select value from ops.watermarks where job = %s", (JOB,)).fetchone()
     start, end = search_window(row[0] if row else None, today)
     artists = sorted(catalog_artist_ids(conn))
     artist_set = set(artists)
     seen: set[str] = set()
     short, totals = 0, {"new": 0, "changed": 0}
-    for i in range(0, len(artists), BATCH):
-        items, complete = search_artists(mb, artists[i : i + BATCH], start, end)
-        short += not complete
-        kept = [rg for rg in items if credited_artists(rg) & artist_set]
-        loaded = load_raw(conn, "raw.mb_release_group", "release_group_id", release_records(kept), run["run_id"], "search")
-        conn.commit()  # save each batch: a run that dies at batch 30 keeps batches 1-29
-        totals = {k: totals[k] + loaded[k] for k in totals}
-        seen.update(rg["id"] for rg in kept if rg.get("id"))
-        run.update(batches_done=i // BATCH + 1, requests=mb.requests, retries=mb.retried)
+    batches = [artists[i : i + BATCH] for i in range(0, len(artists), BATCH)]
+    pending, done = batches, 0
+    for _attempt in range(2):  # batches that hit a busy spell get a second try at the end
+        skipped = []
+        for batch in pending:
+            try:
+                items, complete = search_artists(mb, batch, start, end)
+            except MusicBrainzBusy as error:
+                print(f"skipped a batch: {error}", file=sys.stderr)
+                skipped.append(batch)
+                continue
+            short += not complete
+            kept = [rg for rg in items if credited_artists(rg) & artist_set]
+            loaded = load_raw(conn, "raw.mb_release_group", "release_group_id", release_records(kept), run["run_id"], "search")
+            conn.commit()  # save each batch: a run that dies at batch 30 keeps batches 1-29
+            totals = {k: totals[k] + loaded[k] for k in totals}
+            seen.update(rg["id"] for rg in kept if rg.get("id"))
+            done += 1
+            run.update(batches_done=done, requests=mb.requests, retries=mb.retried)
+        pending = skipped
     run.update(window=f"{start}..{end}", releases_in_window=len(seen), **{f"incremental_{k}": v for k, v in totals.items()})
     # ~4,000 artists over a 75-day window always have some releases; zero means a broken query or source.
     ok = record_check(conn, run["run_id"], "search returned results", len(seen) > 0, f"{len(seen)} release groups in window")
     ok &= record_check(conn, run["run_id"], "search read every page", short == 0, f"{short} incomplete batches" if short else "")
+    missing = f"{len(pending)} of {len(batches)} batches not loaded" if pending else ""
+    ok &= record_check(conn, run["run_id"], "search loaded every batch", not pending, missing)
     conn.commit()  # keep the loaded rows and check results even if a check failed
     if not ok:
-        raise RuntimeError("incremental checks failed; watermark not moved")
+        return False
     conn.execute(
         "insert into ops.watermarks (job, value, run_id) values (%s, %s, %s)"
         " on conflict (job) do update set value = excluded.value, run_id = excluded.run_id, updated_at = now()",
         (JOB, today, run["run_id"]),
     )
+    conn.commit()
+    return True
 
 
 def reconcile(conn, mb: MusicBrainz, run: dict, budget: int) -> None:
@@ -118,9 +134,13 @@ def reconcile(conn, mb: MusicBrainz, run: dict, budget: int) -> None:
         remaining = budget - (mb.requests - start_requests)
         if remaining <= 0:
             break
-        groups, complete = mb.all_pages(
-            "release-group", "release-groups", max_requests=remaining, artist=artist_id, type=TYPES, inc="artist-credits"
-        )
+        try:
+            groups, complete = mb.all_pages(
+                "release-group", "release-groups", max_requests=remaining, artist=artist_id, type=TYPES, inc="artist-credits"
+            )
+        except MusicBrainzBusy as error:
+            run["reconcile_stopped"] = str(error)  # normal: the next run carries on from here
+            break
         if not complete:
             break  # out of budget mid-artist: check them properly next run
         loaded = load_raw(conn, "raw.mb_release_group", "release_group_id", release_records(groups), run["run_id"], "browse")
@@ -154,12 +174,14 @@ def main() -> int:
             print("raw.mb_artist is empty: run load_artists.py first", file=sys.stderr)
             return 1
         with tracked_run(conn, JOB, {"mode": args.mode, "budget": args.budget, "today": args.today.isoformat()}) as run:
+            ok = True
             if args.mode in ("incremental", "both"):
-                incremental(conn, mb, run, args.today)
-                conn.commit()
+                ok = incremental(conn, mb, run, args.today)
             if args.mode in ("reconcile", "both"):
                 reconcile(conn, mb, run, args.budget)
             run.update(requests=mb.requests, retries=mb.retried)
+            if not ok:  # after reconcile, so one bad batch does not cost the backfill a day
+                raise RuntimeError("incremental checks failed; watermark not moved")
         print({k: v for k, v in run.items()})
     return 0
 
