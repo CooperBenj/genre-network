@@ -17,6 +17,9 @@ on:
         description: MusicBrainz requests for reconcile (about 1 a second)
         default: '1500'
 
+permissions:
+  contents: read
+
 concurrency:
   group: pipeline
   cancel-in-progress: false # never run two loads at once
@@ -35,7 +38,49 @@ jobs:
           cache: pip
           cache-dependency-path: data/pipeline/requirements.txt
       - run: pip install -r data/pipeline/requirements.txt
+      - name: Hide database details in the log
+        run: python data/pipeline/mask_secrets.py
       - name: Apply warehouse migrations
         run: python data/pipeline/migrate.py
       - name: Ingest releases
         run: python data/pipeline/ingest_releases.py --mode "${{ inputs.mode || 'both' }}" --budget "${{ inputs.budget || '1500' }}"
+
+  # The public health log, on the gh-pages branch. Runs after failures and timeouts too.
+  publish:
+    needs: ingest
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r data/pipeline/requirements.txt
+      - name: Hide database details in the log
+        run: python data/pipeline/mask_secrets.py
+      - name: Write and push the health log
+        env:
+          INGEST_RESULT: ${{ needs.ingest.result }}
+        run: |
+          if git fetch --depth 1 origin gh-pages; then
+            git worktree add -B gh-pages ../health FETCH_HEAD
+          else
+            git worktree add --detach ../health
+            git -C ../health checkout --orphan gh-pages
+            git -C ../health rm -rfq .
+          fi
+          status=$(python data/pipeline/publish_report.py --out ../health --ingest-result "$INGEST_RESULT" --github-run "$GITHUB_RUN_ID")
+          # Vercel builds every branch unless that branch says not to.
+          mkdir -p ../health/frontend
+          echo '{ "git": { "deploymentEnabled": { "gh-pages": false } } }' > ../health/frontend/vercel.json
+          cd ../health
+          git config user.name 'Benjamin Cooper'
+          git config user.email '165222694+CooperBenj@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet || git commit -m "Automated: pipeline health $(date -u +%F) ($status)"
+          git push origin gh-pages

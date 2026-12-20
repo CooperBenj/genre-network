@@ -8,7 +8,7 @@ December 2026.
 
 ## Users
 
-Someone who wants to find artists by style and keep a list. Also a recruiter with four minutes. Both need the same thing: it loads and signup works.
+Someone who wants to find artists by style and keep a list. Also a first-time visitor with four minutes. Both need the same thing: it loads and signup works.
 
 ## In scope
 

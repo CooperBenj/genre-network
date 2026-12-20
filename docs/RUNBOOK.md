@@ -32,6 +32,14 @@ select count(*) from (select distinct artist_id from raw.mb_artist) a
 where not exists (select 1 from ops.artist_checks c where c.artist_id = a.artist_id);
 ```
 
+## Public health log
+
+Every run, good or bad, adds an automated commit to the `gh-pages` branch: a status page, `runs.csv` and one report a day. It is written by `publish_report.py` and holds only counts, statuses and check names. Errors stay in `ops.pipeline_runs`.
+
+- **A day is missing:** GitHub dropped or delayed the schedule, or the `publish` job failed. Check Actions, then run Pipeline by hand.
+- **Marked stale:** no complete load for over two days. See "When it fails".
+- **A run named `github-...`:** it failed before it could write to the database. Open that run in Actions.
+
 ## Run by hand
 
 GitHub: Actions → Pipeline → Run workflow, choose mode and budget.
