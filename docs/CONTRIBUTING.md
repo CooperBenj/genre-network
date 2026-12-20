@@ -28,4 +28,4 @@ Renaming a genre changes its slug. Saved visit history for the old slug stops sh
 
 ## Branches
 
-Work on `develop`. `main` is production and deploys on push.
+Branch from `DEV` and open a pull request into it. `PROD` is production and deploys on push; only `DEV` is merged into it.
