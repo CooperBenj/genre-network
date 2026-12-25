@@ -40,6 +40,12 @@ Every run, good or bad, adds an automated commit to the `gh-pages` branch: a sta
 - **Marked stale:** no complete load for over two days. See "When it fails".
 - **A run named `github-...`:** it failed before it could write to the database. Open that run in Actions.
 
+## Site deploys
+
+Vercel deploys the site on push: `PROD` to the live URL, other branches to previews (`gh-pages` is skipped). GitHub shows a `Vercel` status on each commit it builds.
+
+**No `Vercel` status on a new commit:** Vercel is not listening to this repository. In the Vercel project, check Settings → Git (connected repository) and Settings → Environments → Production (branch `PROD`). Changing either does not deploy by itself; the next push does.
+
 ## Run by hand
 
 GitHub: Actions → Pipeline → Run workflow, choose mode and budget.
