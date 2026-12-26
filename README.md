@@ -2,12 +2,13 @@
 
 Written automatically by the daily release pipeline after every run, good or bad.
 
-- **Latest run:** 2026-12-25, succeeded
-- **Releases loaded through:** 2026-12-25, up to date
-- **Last 30 days:** 11 of 22 runs succeeded
+- **Latest run:** 2026-12-26, succeeded
+- **Releases loaded through:** 2026-12-26, up to date
+- **Last 30 days:** 12 of 23 runs succeeded
 
 | Date | Run | Status | Minutes | New releases | Changed | Requests | Retries | Checks |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-26 | 25 | succeeded | 88 | 42808 | 7 | 1715 | 813 | 3 passed, 0 failed |
 | 2026-12-25 | 24 | succeeded | 69 | 54196 | 6 | 1665 | 720 | 3 passed, 0 failed |
 | 2026-12-24 | 23 | succeeded | 90 | 47112 | 4 | 1728 | 816 | 3 passed, 0 failed |
 | 2026-12-23 | 22 | succeeded | 90 | 21661 | 4 | 1011 | 548 | 3 passed, 0 failed |
